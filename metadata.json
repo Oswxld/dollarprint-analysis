@@ -1,0 +1,8 @@
+{
+  "name": "Remix Remix Dollarprint Analyzer",
+  "description": "Matches analysis tool and synthetic indices trading predictor with Deriv WebSocket connection, app.mashtraders.com status, Bulk Trader engine, and volatility market scanner.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
