@@ -4,6 +4,8 @@ import { INITIAL_VOLATILITY_MARKETS } from './data/markets';
 import { getThemeStyles } from './utils/theme';
 import { Header } from './components/Header';
 import { FrontLoginPage } from './components/FrontLoginPage';
+import { WorkspaceSessionBar } from './components/WorkspaceSessionBar';
+import { clientRequest } from './lib/clientSession';
 import { LoginDashboard } from './components/LoginDashboard';
 import { ScanHud } from './components/ScanHud';
 import { DerivDCircles } from './components/DerivDCircles';
@@ -158,7 +160,8 @@ export default function App() {
   };
 
   // Red DOT button click -> Takes to Step 1: Front Page
-  const handlePressDot = () => {
+  const returnToPortal = () => {
+    setUnlockedPages(['front_login']);
     setActivePage('front_login');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -203,11 +206,13 @@ export default function App() {
         theme={theme}
         setTheme={setTheme}
         activePage={activePage}
-        setActivePage={setActivePage}
+        setActivePage={(page) => { if (page === 'front_login') handlePressDot(); else setActivePage(page); }}
         isConnected={connection.isConnected}
         loginId={connection.loginId}
         unlockedPages={unlockedPages}
       />}
+
+      {activePage !== 'front_login' && <WorkspaceSessionBar onExpired={returnToPortal} onSignOut={signOutWorkspace} />}
 
       {/* Main Content Area */}
       <main className={activePage === 'front_login' ? 'w-full' : 'max-w-7xl mx-auto px-4 lg:px-8 pt-6 space-y-8'}>
