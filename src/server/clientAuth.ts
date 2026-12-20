@@ -10,7 +10,7 @@ type Subscription = { id: string; user_id: string; status: string; starts_at: st
 const cookieName = 'dp_client_session';
 const hash = (value: string) => createHash('sha256').update(value).digest('hex');
 
-function isServiceKey(key: string) {
+export function isServiceKey(key: string) {
   if (/^sb_secret_[A-Za-z0-9_-]+$/.test(key)) return true;
   try {
     return key.split('.').length === 3 && JSON.parse(Buffer.from(key.split('.')[1], 'base64url').toString()).role === 'service_role';
