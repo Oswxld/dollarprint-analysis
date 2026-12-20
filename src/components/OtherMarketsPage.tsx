@@ -487,7 +487,7 @@ export const OtherMarketsPage: React.FC<OtherMarketsPageProps> = ({ theme, marke
 
       const botConfig = {
         name: 'Dollarprint_Synchronized_Bot_v4.2',
-        author: 'Dollarprint Analyzer',
+        author: 'DollarPrint Analysis',
         targetMarket: selectedMarket.name,
         stake: initialStake,
         martingaleMultiplier: martingaleFactor,
