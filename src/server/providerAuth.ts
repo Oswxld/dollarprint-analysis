@@ -105,7 +105,7 @@ export async function providerAuthAction(input: Input, config: Config, request: 
         if (refresh) { const tokens = await tokenGrant('refresh_token', { refresh_token: refresh }); access = tokens?.access_token || ''; }
       }
       await endSession(access);
-      return { status: 200, body: { ok: true }, cookies: clearCookies(input.secure) };
+      return { status: 200, body: { ok: true }, cookies: [...clearCookies(input.secure), makeCookie('dp_provider_admin', '', 0, input.secure)] };
     }
     return { status: 400, body: { error: 'Unknown action.' } };
   } catch {
