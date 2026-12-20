@@ -9,5 +9,4 @@ interface FrontLoginPageProps {
   onLogin: () => void;
 }
 
-// The portal is a UI preview until the authentication phases are connected.
-export const FrontLoginPage: React.FC<FrontLoginPageProps> = () => <DollarPrintPortal />;
+export const FrontLoginPage: React.FC<FrontLoginPageProps> = ({ onLogin }) => <DollarPrintPortal onAuthenticated={onLogin} />;
