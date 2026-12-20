@@ -4,6 +4,7 @@ import { createServer as createViteServer } from "vite";
 import { GoogleGenAI } from "@google/genai";
 import dotenv from "dotenv";
 import { providerAuthHandler } from "./src/server/providerAuth";
+import { paymentOptionsHandler } from "./src/server/paymentOptions";
 
 dotenv.config();
 
@@ -13,6 +14,7 @@ async function startServer() {
 
   app.use(express.json());
   app.all("/api/provider-auth", (req, res) => { void providerAuthHandler(req, res); });
+  app.all("/api/payment-options", (req, res) => { paymentOptionsHandler(req, res); });
 
   // Initialize Gemini AI Client
   const getAiClient = () => {
