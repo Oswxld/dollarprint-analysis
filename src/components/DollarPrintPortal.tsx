@@ -10,7 +10,7 @@ type PublicConfig = {
   airtelNumber: string;
   binanceAddress: string;
 };
-declare const __PORTAL_PUBLIC_CONFIG__: PublicConfig;
+declare const __PORTAL_PUBLIC_CONFIG__: { providerName: string };
 const config = __PORTAL_PUBLIC_CONFIG__;
 
 function CopyValue({ value, label }: { value: string; label: string }) {
@@ -25,12 +25,12 @@ function CopyValue({ value, label }: { value: string; label: string }) {
     window.setTimeout(() => setStatus('idle'), 2500);
   }
   return <div className="dp-value-row">
-    <span className="dp-value">{value || 'Not configured'}</span>
+    <span className="dp-value">{value || 'Unavailable — contact your provider'}</span>
     <button type="button" className="dp-copy" onClick={copy} disabled={!value} aria-label={'Copy ' + label}>
       {status === 'copied' ? <Check size={17} /> : <Copy size={17} />}
       <span>{status === 'copied' ? 'Copied' : 'Copy'}</span>
     </button>
-    <span className="dp-sr" role="status">{status === 'error' ? 'Could not copy. Select the value to copy it manually.' : status === 'copied' ? 'Copied to clipboard' : ''}</span>
+    <span className={status === 'error' ? 'dp-copy-error' : 'dp-sr'} role="status">{status === 'error' ? 'Could not copy. Select the value to copy it manually.' : status === 'copied' ? 'Copied to clipboard' : ''}</span>
   </div>;
 }
 
@@ -58,6 +58,23 @@ export function DollarPrintPortal() {
   const [notice, setNotice] = useState('');
   const [provider, setProvider] = useState<Provider | null>(null);
   const [busy, setBusy] = useState(false);
+  const [paymentOptions, setPaymentOptions] = useState<PublicConfig | null>(null);
+  const [paymentError, setPaymentError] = useState(false);
+  const [paymentRetry, setPaymentRetry] = useState(0);
+  useEffect(() => {
+    if (screen !== 'payment') return;
+    const controller = new AbortController();
+    setPaymentOptions(null);
+    setPaymentError(false);
+    fetch('/api/payment-options', { signal: controller.signal, cache: 'no-store' })
+      .then(response => {
+        if (!response.ok) throw new Error('Payment options unavailable');
+        return response.json() as Promise<PublicConfig>;
+      })
+      .then(data => { if (!controller.signal.aborted) setPaymentOptions(data); })
+      .catch(() => { if (!controller.signal.aborted) setPaymentError(true); });
+    return () => controller.abort();
+  }, [screen, paymentRetry]);
   useEffect(() => {
     let mounted = true;
     restoreProvider().then(data => {
@@ -102,9 +119,9 @@ export function DollarPrintPortal() {
     } finally { setBusy(false); }
   }
   const paymentMethods = [
-    { name: 'M-PESA', value: config.mpesaNumber, detail: 'Mobile money', icon: <Smartphone size={23} />, color: 'mpesa' },
-    { name: 'Airtel Money', value: config.airtelNumber, detail: 'Mobile money', icon: <MessageCircle size={23} />, color: 'airtel' },
-    { name: 'Binance USDT', value: config.binanceAddress, detail: 'TRC20 network', icon: <Wallet size={23} />, color: 'binance' },
+    { name: 'M-PESA', value: paymentOptions?.mpesaNumber || '', detail: 'Mobile money', icon: <Smartphone size={23} />, color: 'mpesa' },
+    { name: 'Airtel Money', value: paymentOptions?.airtelNumber || '', detail: 'Mobile money', icon: <MessageCircle size={23} />, color: 'airtel' },
+    { name: 'Binance USDT', value: paymentOptions?.binanceAddress || '', detail: 'TRC20 network', icon: <Wallet size={23} />, color: 'binance' },
   ];
   return <div className="dp-shell">
     <aside className="dp-art">
@@ -122,14 +139,20 @@ export function DollarPrintPortal() {
         {screen === 'payment' ? <>
           <button className="dp-back" type="button" onClick={() => navigate('provider')}><ArrowLeft size={17} /> Back to login</button>
           <div className="dp-heading"><h1>Payment options</h1><p>Choose a payment method, then contact your provider for access.</p></div>
+          {!paymentOptions && !paymentError && <p className="dp-notice" role="status">Loading payment options…</p>}
+          {paymentError && <div className="dp-contact" role="alert"><p>Payment options could not be loaded.</p>
+            <button type="button" className="dp-secondary" onClick={() => setPaymentRetry(n => n + 1)}>Try again</button></div>}
+          {paymentOptions && <>
           <div className="dp-methods">{paymentMethods.map(method => <section className="dp-card" key={method.name}>
             <div className="dp-method-title"><span className={'dp-method-icon ' + method.color}>{method.icon}</span><div><h2>{method.name}</h2><p>{method.detail}</p></div></div>
             <CopyValue value={method.value} label={method.name} />
           </section>)}</div>
+          <p className="dp-network-note">For Binance USDT, select the TRC20 network and verify the address before sending.</p>
           <section className="dp-contact"><div className="dp-method-title"><span className="dp-method-icon"><MessageCircle size={22} /></span><div><h2>Already paid?</h2><p>Contact your provider to receive your client login details.</p></div></div>
-            <CopyValue value={config.contactNumber} label="provider contact number" />
-            {config.contactNumber && <a className="dp-secondary" href={'tel:' + config.contactNumber}>Contact provider <ArrowRight size={16} /></a>}
+            <CopyValue value={paymentOptions.contactNumber} label="provider contact number" />
+            {paymentOptions.contactNumber && <a className="dp-secondary" href={'tel:' + paymentOptions.contactNumber.replace(/[^+0-9]/g, '')}>Contact provider <ArrowRight size={16} /></a>}
           </section>
+          </>}
         </> : <>
           {screen === 'client' && <button className="dp-back" type="button" disabled={busy} onClick={signOut}><ArrowLeft size={17} /> Sign out of provider</button>}
           <div className="dp-heading">
