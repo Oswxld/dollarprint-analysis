@@ -16,7 +16,7 @@ export default defineConfig(({ mode }) => {
   };
   if (supabaseConfig.url || supabaseConfig.anonKey) {
     const result = validateSupabasePublicConfig(supabaseConfig);
-    if (!result.ok) throw new Error(result.error);
+    if (result.ok === false) throw new Error(result.error);
   }
   return {
     plugins: [react(), tailwindcss()],
