@@ -33,7 +33,8 @@ export function WorkspaceSessionBar({ onExpired, onSignOut }: {
     try { await onSignOut(); } catch { setError('Sign-out failed. Please try again.'); }
     finally { setBusy(false); }
   }
-  return <div className="max-w-7xl mx-auto px-4 lg:px-8 pt-3 flex items-center justify-end gap-3">
+  return <div className="max-w-7xl mx-auto px-4 lg:px-8 pt-3 flex flex-wrap items-center justify-end gap-3">
+    <span role="status" className="mr-auto text-xs text-amber-300">Sample market data · Scores do not predict wins</span>
     <a href="/?provider-dashboard=1" className="rounded-xl border border-zinc-600 px-4 py-2 text-sm text-zinc-200">Provider dashboard</a>
     <a href="/?master-admin=1" className="rounded-xl border border-zinc-600 px-4 py-2 text-sm text-zinc-200">Master Admin</a>
     {error && <span role="alert" className="text-sm text-red-300">{error}</span>}
