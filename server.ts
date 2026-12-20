@@ -46,7 +46,7 @@ async function startServer() {
         });
       }
 
-      const prompt = `You are Dollarprint Analyzer AI Engine, an expert quantitative engine for Deriv synthetic volatility index trading focusing on Matches and Differs digit markets.
+      const prompt = `You are DollarPrint Analysis AI Engine, an expert quantitative engine for Deriv synthetic volatility index trading focusing on Matches and Differs digit markets.
 
 Market Context:
 - Target Market: ${market || "Volatility 100 (1s) Index"}
@@ -108,7 +108,7 @@ Return JSON with exactly this structure:
   }
 
   app.listen(PORT, "0.0.0.0", () => {
-    console.log(`Dollarprint Analyzer Server running on http://0.0.0.0:${PORT}`);
+    console.log(`DollarPrint Analysis Server running on http://0.0.0.0:${PORT}`);
   });
 }
 
