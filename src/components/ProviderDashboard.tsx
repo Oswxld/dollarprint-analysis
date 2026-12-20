@@ -40,6 +40,7 @@ function paymentFields(form: FormData) {
 }
 
 export function ProviderDashboard({ onBack, onSignOut }: { onBack: () => void; onSignOut: () => Promise<void> }) {
+  const [locked, setLocked] = useState(false);
   const [view, setView] = useState<View>('dashboard');
   const [data, setData] = useState<Dashboard | null>(null);
   const [error, setError] = useState('');
@@ -55,9 +56,19 @@ export function ProviderDashboard({ onBack, onSignOut }: { onBack: () => void; o
   const [duration, setDuration] = useState(30);
   useEffect(() => {
     let live = true;
-    dashboardRequest('snapshot').then(d => { if (live) setData(d); }).catch(e => { if (live) setError(e.message); });
+    dashboardRequest('snapshot').then(d => { if (live) setData(d); }).catch(e => { if (live) { if (e.message === 'Provider admin unlock required.') setLocked(true); else setError(e.message); } });
     return () => { live = false; };
   }, []);
+  async function unlock(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const secret = String(new FormData(e.currentTarget).get('secret') || '');
+    setBusy(true); setError('');
+    try {
+      await dashboardRequest('unlock', { secret });
+      await refresh(); setLocked(false);
+    } catch (e) { setError(e instanceof Error ? e.message : 'Unlock failed.'); }
+    finally { setBusy(false); }
+  }
   async function refresh() { setData(await dashboardRequest('snapshot')); }
   function go(next: View, id = '') {
     setView(next); setSelected(id); setError(''); setNotice(''); setModal(null); window.scrollTo({ top: 0 });
@@ -95,13 +106,22 @@ export function ProviderDashboard({ onBack, onSignOut }: { onBack: () => void; o
   const sales = Object.entries(totals).map(([c, n]) => c + ' ' + n.toLocaleString()).join(' · ') || '—';
   const sessionFor = (id: string) => sessions.find(s => s.subscription_id === id);
   const actionLabel: Record<Operation, string> = { extend: 'Extend subscription', suspend: 'Suspend access', reset: 'Reset session', resume: 'Resume access' };
+  if (locked) return <div className="pd-shell"><header className="pd-header"><div className="pd-brand"><span><Activity size={22} /></span> DollarPrint <b>Analysis</b></div></header>
+    <main className="pd-content"><section className="pd-card pd-form-card">
+      <button className="pd-link" onClick={onBack}><ArrowLeft size={16} /> Back to client login</button>
+      <h1>Provider dashboard</h1><p>Enter your private admin access key to manage clients and payments.</p>
+      <form className="pd-form" onSubmit={unlock}><label>Admin access key<input name="secret" type="password" autoComplete="current-password" required /></label>
+        {error && <p className="pd-alert error" role="alert">{error}</p>}
+        <button className="pd-btn" disabled={busy}>Unlock dashboard</button>
+      </form>
+    </section></main></div>;
   const nav = <><button className={view === 'dashboard' || view === 'details' ? 'selected' : ''} onClick={() => go('dashboard')}><LayoutDashboard size={19} /> Clients</button>
     <button className={view === 'add' ? 'selected' : ''} onClick={() => go('add')}><Plus size={19} /> Add Client</button>
     <button className={view === 'payments' ? 'selected' : ''} onClick={() => go('payments')}><CreditCard size={19} /> Payments</button></>;
   return <div className="pd-shell">
     <header className="pd-header"><div className="pd-brand"><span><Activity size={22} /></span> DollarPrint <b>Analysis</b></div>
       <div className="pd-provider"><Users size={17} /> {data?.provider.name || 'Provider'}</div>
-      <button className="pd-icon" onClick={async () => { try { await onSignOut(); } catch { setError('Sign-out failed.'); } }} aria-label="Sign out"><LogOut size={19} /></button></header>
+      <button className="pd-icon" onClick={async () => { try { try { await dashboardRequest('lock'); } catch { /* Provider sign-out also clears the admin cookie. */ } await onSignOut(); } catch { setError('Sign-out failed.'); } }} aria-label="Sign out"><LogOut size={19} /></button></header>
     <div className="pd-layout"><nav className="pd-nav" aria-label="Provider navigation">{nav}<button onClick={onBack}><ArrowLeft size={18} /> Client login</button></nav>
       <main className="pd-content">
         {error && <p className="pd-alert error" role="alert">{error}</p>}
