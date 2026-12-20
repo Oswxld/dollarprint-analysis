@@ -56,7 +56,7 @@ export const LoginDashboard: React.FC<LoginDashboardProps> = ({
               </span>
             </div>
             <h2 className={`text-2xl sm:text-3xl font-black uppercase mt-2 tracking-tight ${styles.textPrimary}`}>
-              DOLLARPRINT <span className="text-[#00f0ff] drop-shadow-[0_0_15px_#00d4ff] drop-shadow-[0_0_30px_rgba(0,212,255,0.85)] font-black">ANALYZER</span>
+              DollarPrint <span className="text-[#00f0ff] drop-shadow-[0_0_15px_#00d4ff] font-black">Analysis</span>
             </h2>
             <p className={`text-xs sm:text-sm ${styles.textSecondary} mt-1 max-w-xl font-medium`}>
               Authenticating Deriv WebSocket protocol. Enter your account token and click <strong className="text-emerald-400 font-black">ROT (REAL)</strong> to advance to Step 3: Matches Analysis.
