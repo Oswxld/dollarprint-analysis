@@ -196,10 +196,10 @@ export default function App() {
   };
 
   return (
-    <div className={`min-h-screen ${styles.bgApp} transition-colors duration-300 font-sans selection:bg-emerald-500 selection:text-slate-900 pb-16`}>
+    <div className={`min-h-screen ${styles.bgApp} transition-colors duration-300 font-sans selection:bg-emerald-500 selection:text-slate-900 ${activePage === 'front_login' ? '' : 'pb-16'}`}>
       
       {/* Top Application Header with Step-by-Step Procedure Bar */}
-      <Header
+      {activePage !== 'front_login' && <Header
         theme={theme}
         setTheme={setTheme}
         activePage={activePage}
@@ -207,10 +207,10 @@ export default function App() {
         isConnected={connection.isConnected}
         loginId={connection.loginId}
         unlockedPages={unlockedPages}
-      />
+      />}
 
       {/* Main Content Area */}
-      <main className="max-w-7xl mx-auto px-4 lg:px-8 pt-6 space-y-8">
+      <main className={activePage === 'front_login' ? 'w-full' : 'max-w-7xl mx-auto px-4 lg:px-8 pt-6 space-y-8'}>
         
         {/* STEP 1: FRONT LOGIN PAGE */}
         {activePage === 'front_login' && (
@@ -497,7 +497,7 @@ export default function App() {
       {/* Footer Branding */}
       <footer className="max-w-7xl mx-auto px-4 lg:px-8 mt-12 pt-6 border-t border-zinc-800/80 text-center text-xs text-zinc-300 font-mono flex flex-col sm:flex-row items-center justify-between gap-2 font-medium">
         <div>
-          Dollarprint Analyzer v4.2 &copy; {new Date().getFullYear()} • Price 100USD • Deriv WebSocket Synchronized Engine
+          DollarPrint Analysis &copy; {new Date().getFullYear()} • Price 100USD • Deriv WebSocket Synchronized Engine
         </div>
         <div className="flex items-center gap-3">
           <span className="text-emerald-400 font-black">User: {connection.loginId || 'Connected'}</span>
