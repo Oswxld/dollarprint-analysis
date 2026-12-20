@@ -9,12 +9,12 @@ type Tokens = { access_token: string; refresh_token: string; expires_in: number 
 
 const accessName = 'dp_provider_access';
 const refreshName = 'dp_provider_refresh';
-function cookieValue(header: string | undefined, name: string) {
+export function cookieValue(header: string | undefined, name: string) {
   const entry = (header || '').split(';').map(x => x.trim()).find(x => x.startsWith(name + '='));
   if (!entry) return '';
   try { return decodeURIComponent(entry.slice(name.length + 1)); } catch { return ''; }
 }
-function makeCookie(name: string, value: string, age: number, secure: boolean) {
+export function makeCookie(name: string, value: string, age: number, secure: boolean) {
   return name + '=' + encodeURIComponent(value) + '; Path=/; HttpOnly; SameSite=Lax; Max-Age=' +
     Math.max(0, Math.floor(age)) + (secure ? '; Secure' : '');
 }
@@ -25,7 +25,7 @@ function tokenCookies(tokens: Tokens, secure: boolean) {
   return [makeCookie(accessName, tokens.access_token, tokens.expires_in || 3600, secure),
     makeCookie(refreshName, tokens.refresh_token, 60 * 60 * 24 * 7, secure)];
 }
-function sameOrigin(origin?: string, host?: string, secure = false) {
+export function sameOrigin(origin?: string, host?: string, secure = false) {
   if (!origin || !host) return false;
   try {
     const url = new URL(origin);
