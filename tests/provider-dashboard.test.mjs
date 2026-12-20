@@ -1,0 +1,49 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { dashboardAction } from '../src/server/providerDashboard.ts';
+const id = '11111111-1111-4111-8111-111111111111';
+const user = '22222222-2222-4222-8222-222222222222';
+const input = { method: 'POST', origin: 'https://example.com', host: 'example.com', cookie: 'dp_provider_access=token', secure: true };
+const config = { url: 'https://project.supabase.co', anonKey: 'sb_publishable_test', serviceKey: 'sb_secret_test' };
+function mock() {
+  const calls = [];
+  const request = async (url, init = {}) => {
+    calls.push([url, init]);
+    if (url.endsWith('/auth/v1/user')) return Response.json({ id: user });
+    if (url.includes('/analysis_tool_providers?')) return Response.json([{ id, name: 'Mash Traders', slug: 'mashtraders', owner_user_id: user }]);
+    if (url.includes('/rpc/analysis_tool_find_auth_user')) return Response.json(user);
+    if (url.includes('/rpc/')) return Response.json(id);
+    if (init.method === 'PATCH') return Response.json([{ id }]);
+    return Response.json([]);
+  };
+  return { calls, request };
+}
+test('rejects cross-origin and unauthenticated requests', async () => {
+  const m = mock();
+  assert.equal((await dashboardAction({ ...input, origin: 'https://evil.example', body: { action: 'snapshot' } }, config, m.request)).status, 403);
+  assert.equal(m.calls.length, 0);
+  assert.equal((await dashboardAction({ ...input, cookie: '', body: { action: 'snapshot' } }, config, m.request)).status, 401);
+});
+test('snapshot scopes every record query to the provider', async () => {
+  const m = mock();
+  const result = await dashboardAction({ ...input, body: { action: 'snapshot' } }, config, m.request);
+  assert.equal(result.status, 200);
+  const calls = m.calls.filter(([u]) => /analysis_tool_(subscriptions|payments|sessions)\?/.test(u));
+  assert.equal(calls.length, 3);
+  for (const [url] of calls) assert.ok(decodeURIComponent(url).includes('eq.' + id));
+});
+test('activation requires verified payment and uses the authenticated provider', async () => {
+  const m = mock();
+  const body = { action: 'activate', email: 'client@example.com', username: 'client123', start: '2026-01-01', expiry: '2099-01-01', method: 'mpesa', reference: 'ABC123', amount: 2500, currency: 'KES', verified: true, providerId: user };
+  assert.equal((await dashboardAction({ ...input, body: { ...body, verified: false } }, config, m.request)).status, 400);
+  assert.equal((await dashboardAction({ ...input, body }, config, m.request)).status, 200);
+  const call = m.calls.find(([u]) => u.includes('/rpc/analysis_tool_activate_client'));
+  assert.equal(JSON.parse(call[1].body).p_provider_id, id);
+});
+test('management and payment validation', async () => {
+  const m = mock();
+  assert.equal((await dashboardAction({ ...input, body: { action: 'manage', subscriptionId: id, operation: 'extend', days: 0 } }, config, m.request)).status, 400);
+  assert.equal((await dashboardAction({ ...input, body: { action: 'manage', subscriptionId: id, operation: 'reset' } }, config, m.request)).status, 200);
+  assert.equal((await dashboardAction({ ...input, body: { action: 'verify_payment', paymentId: id } }, config, m.request)).status, 400);
+  assert.equal((await dashboardAction({ ...input, body: { action: 'verify_payment', paymentId: id, confirmed: true } }, config, m.request)).status, 200);
+});
