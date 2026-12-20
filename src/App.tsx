@@ -24,6 +24,7 @@ export default function App() {
   const [theme, setTheme] = useState<ThemeColor>('black');
   
   // Sequential Step-by-Step Flow: Step 1 (front_login) -> Step 2 (token_setup) -> Step 3 (matches) -> Step 4 (bulk_section)
+  const [clientAuthenticated, setClientAuthenticated] = useState(false);
   const [activePage, setActivePage] = useState<ActivePage>('front_login');
   const [unlockedPages, setUnlockedPages] = useState<ActivePage[]>(['front_login']);
 
@@ -36,11 +37,11 @@ export default function App() {
     const initialRot = generateUniqueRotSession('CR884192');
     return {
       loginId: '',
-      apiToken: 'CR_7894561230_KEY',
-      sixCode: '000000',
-      isConnected: true,
-      botSynced: true,
-      accountBalance: 1250.0,
+      apiToken: '',
+      sixCode: '',
+      isConnected: false,
+      botSynced: false,
+      accountBalance: 0,
       ...initialRot,
     };
   });
@@ -94,20 +95,7 @@ export default function App() {
         const target = connectingState.targetMarket;
         setSelectedMarket(target);
 
-        // Immediately offer the prediction number for the synchronized volatility market
-        const confidence = target.matchStrength || +(93.0 + Math.random() * 5.2).toFixed(1);
-        const predDigit = target.predictionNumber;
 
-        setScanResult({
-          bestPickVolatility: target.name,
-          predictionNumber: predDigit,
-          confidenceLevel: confidence,
-          tradeType: 'MATCHES',
-          stakeMultiplier: '1.2x',
-          analysisReasoning: `Deriv Bot Read: Digit ${predDigit} offered with ${confidence}% match frequency on ${target.name} following WebSocket connection.`,
-          botSignalCode: `DP_SYNC_${target.code}_DIGIT_${predDigit}`,
-          timeRemaining: 20,
-        });
       }
       setConnectingState({ isConnecting: false, targetMarket: null, secondsLeft: 0 });
     }
@@ -126,13 +114,15 @@ export default function App() {
 
   // Step 1: Front Page LOGIN button -> Generates new session, unlocks and takes to Step 2: Token Setup
   const handleFrontLogin = () => {
+    setClientAuthenticated(true);
     const freshRot = generateUniqueRotSession(connection.loginId, connection.apiToken);
     setConnection((prev) => ({
       ...prev,
       ...freshRot,
     }));
     unlockPage('token_setup');
-    setActivePage('token_setup');
+    unlockPage('matches');
+    setActivePage('matches');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -161,10 +151,29 @@ export default function App() {
 
   // Red DOT button click -> Takes to Step 1: Front Page
   const returnToPortal = () => {
+    setClientAuthenticated(false);
+    setScanResult(null);
+    setMarkets(INITIAL_VOLATILITY_MARKETS);
+    setSelectedMarket(INITIAL_VOLATILITY_MARKETS[9] || INITIAL_VOLATILITY_MARKETS[0]);
+    setConnectingState({ isConnecting: false, targetMarket: null, secondsLeft: 4 });
+    setConnection(prev => ({ ...prev, loginId: '', apiToken: '', sixCode: '', isConnected: false, botSynced: false, accountBalance: 0 }));
     setUnlockedPages(['front_login']);
     setActivePage('front_login');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
+
+  const signOutWorkspace = async () => {
+    await clientRequest('logout');
+    returnToPortal();
+  };
+  const handlePressDot = () => {
+    void signOutWorkspace().catch(() => { window.alert('Sign-out failed. Please try again.'); });
+  };
+  useEffect(() => {
+    const expired = () => returnToPortal();
+    window.addEventListener('dp-session-expired', expired);
+    return () => window.removeEventListener('dp-session-expired', expired);
+  }, []);
 
   // Step 3 -> Step 4: Takes to dedicated Bulk Section
   const handleGoToBulkSection = () => {
@@ -197,6 +206,8 @@ export default function App() {
       timeRemaining: 20,
     });
   };
+
+  if (!clientAuthenticated) return <FrontLoginPage theme={theme} connection={connection} setConnection={setConnection} onLogin={handleFrontLogin} />;
 
   return (
     <div className={`min-h-screen ${styles.bgApp} transition-colors duration-300 font-sans selection:bg-emerald-500 selection:text-slate-900 ${activePage === 'front_login' ? '' : 'pb-16'}`}>
