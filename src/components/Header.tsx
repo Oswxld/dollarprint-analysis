@@ -71,7 +71,7 @@ export const Header: React.FC<HeaderProps> = ({
                   className={`text-xs sm:text-lg md:text-2xl font-black tracking-tight uppercase ${styles.textPrimary} cursor-pointer whitespace-nowrap`}
                   onClick={() => setActivePage('front_login')}
                 >
-                  DOLLARPRINT <span className={styles.highlightText}>ANALYZER</span>
+                  DollarPrint <span className={styles.highlightText}>Analysis</span>
                 </h1>
                 {/* Tool Price Badge */}
                 <span id="price-badge-100usd" className="px-1.5 py-0.5 sm:px-3 text-[9px] sm:text-xs font-black rounded-full bg-amber-500/20 text-amber-300 border border-amber-400/50 shadow-sm flex items-center gap-1 whitespace-nowrap">
