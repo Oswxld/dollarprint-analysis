@@ -1,6 +1,7 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, Check, Copy, Eye, EyeOff, Fingerprint, Layers3, MessageCircle, Wallet, Smartphone, ShieldCheck, ChartNoAxesCombined } from 'lucide-react';
 import './dollarprint-portal.css';
+import { browserDeviceId, clientRequest } from '../lib/clientSession';
 
 type Screen = 'provider' | 'payment' | 'client';
 type PublicConfig = {
@@ -52,7 +53,9 @@ function restoreProvider() {
   return restoreRequest;
 }
 
-export function DollarPrintPortal() {
+export function DollarPrintPortal({ onAuthenticated }: { onAuthenticated: () => void }) {
+  const authenticated = useRef(onAuthenticated);
+  authenticated.current = onAuthenticated;
   const [screen, setScreen] = useState<Screen>('provider');
   const [visible, setVisible] = useState(false);
   const [notice, setNotice] = useState('');
@@ -77,8 +80,14 @@ export function DollarPrintPortal() {
   }, [screen, paymentRetry]);
   useEffect(() => {
     let mounted = true;
-    restoreProvider().then(data => {
-      if (mounted && data.provider) { setProvider(data.provider); setScreen('client'); }
+    restoreProvider().then(async data => {
+      if (!mounted || !data.provider) return;
+      setProvider(data.provider);
+      setScreen('client');
+      try {
+        const session = await clientRequest('check');
+        if (mounted && session.session) authenticated.current();
+      } catch { /* Show client sign-in when no valid client session exists. */ }
     });
     return () => { mounted = false; };
   }, []);
@@ -91,13 +100,17 @@ export function DollarPrintPortal() {
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setNotice('');
-    if (screen === 'client') {
-      setNotice('Client sign-in will be connected in Phase 6. No client credentials were sent.');
-      return;
-    }
     const form = new FormData(event.currentTarget);
     setBusy(true);
     try {
+      if (screen === 'client') {
+        await clientRequest('login', {
+          username: String(form.get('username') || ''), password: String(form.get('password') || ''),
+          deviceId: browserDeviceId()
+        });
+        authenticated.current();
+        return;
+      }
       const data = await providerRequest('login', {
         email: String(form.get('email') || ''), password: String(form.get('password') || '')
       });
@@ -111,6 +124,7 @@ export function DollarPrintPortal() {
   async function signOut() {
     setBusy(true);
     try {
+      await clientRequest('logout');
       await providerRequest('logout');
       setProvider(null);
       navigate('provider');
@@ -172,7 +186,7 @@ export function DollarPrintPortal() {
             {notice && <p className="dp-notice" role="status">{notice}</p>}
           </form>
           {screen === 'provider' && <div className="dp-pay-link"><span>Haven’t paid yet?</span><button type="button" onClick={() => navigate('payment')}>Proceed to payment <ArrowRight size={16} /></button></div>}
-          {screen === 'client' && <p className="dp-preview">Client sign-in is being connected. Use sample details only.</p>}
+          {screen === 'client' && <p className="dp-preview">One active session per client account.</p>}
         </>}
       </div>
       <footer className="dp-footer">DollarPrint Analysis · {config.providerName}</footer>
