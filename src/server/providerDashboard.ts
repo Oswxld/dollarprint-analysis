@@ -1,0 +1,144 @@
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import { providerAuthAction, sameOrigin } from './providerAuth.ts';
+import { isServiceKey } from './clientAuth.ts';
+import { validateSupabasePublicConfig } from '../lib/supabasePublicConfig.ts';
+
+type Config = { url: string; anonKey: string; serviceKey: string };
+type Input = { method?: string; origin?: string; host?: string; cookie?: string; body: unknown; secure: boolean };
+type Result = { status: number; body: Record<string, unknown>; cookies?: string[] };
+const methods = ['mpesa', 'airtel_money', 'binance_usdt_trc20'];
+const uuid = (s: unknown): s is string => typeof s === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s);
+export async function dashboardAction(input: Input, config: Config, request: typeof fetch = fetch): Promise<Result> {
+  if (input.method !== 'POST') return { status: 405, body: { error: 'Method not allowed.' } };
+  if (!sameOrigin(input.origin, input.host, input.secure)) return { status: 403, body: { error: 'Invalid request origin.' } };
+  const checked = validateSupabasePublicConfig(config);
+  if (!checked.ok || !isServiceKey(config.serviceKey)) return { status: 503, body: { error: 'Dashboard is not configured.' } };
+  const providerSession = await providerAuthAction({ ...input, body: { action: 'session' } }, checked.config, request);
+  if (providerSession.status !== 200) return { status: 401, body: { error: 'Provider sign-in required.' } };
+  const provider = providerSession.body.provider as { id: string; name: string; slug: string };
+  const cookies = providerSession.cookies;
+  const data = input.body && typeof input.body === 'object' ? input.body as Record<string, unknown> : {};
+  const headers = { apikey: config.serviceKey, 'Content-Type': 'application/json',
+    ...(config.serviceKey.startsWith('sb_secret_') ? {} : { Authorization: 'Bearer ' + config.serviceKey }) };
+  const call = (path: string, init: RequestInit = {}) => request(checked.config.url + path, {
+    ...init, headers: { ...headers, ...init.headers }, signal: AbortSignal.timeout(10000)
+  });
+  async function rpc(name: string, args: Record<string, unknown>) {
+    const response = await call('/rest/v1/rpc/' + name, { method: 'POST', body: JSON.stringify(args) });
+    if (!response.ok) {
+      const error = await response.json().catch(() => ({})) as { code?: string };
+      if (error.code === '23505') throw new Error('Username or payment reference already exists.');
+      throw new Error('The change could not be saved. Check the details and try again.');
+    }
+    return response.json() as Promise<unknown>;
+  }
+  async function rows(table: string, params: Record<string, string>) {
+    const all: Record<string, unknown>[] = [];
+    for (let offset = 0; offset < 10000; offset += 500) {
+      const query = new URLSearchParams({ ...params, limit: '500', offset: String(offset) });
+      const response = await call('/rest/v1/' + table + '?' + query);
+      if (!response.ok) throw new Error('Could not load dashboard records.');
+      const page = await response.json() as Record<string, unknown>[];
+      all.push(...page);
+      if (page.length < 500) return all;
+    }
+    throw new Error('Too many records to display.');
+  }
+  const fail = (error: string) => ({ status: 400, body: { error }, cookies });
+  try {
+    if (data.action === 'snapshot') {
+      const [clients, payments, sessions] = await Promise.all([
+        rows('analysis_tool_subscriptions', { select: 'id,client_username,status,starts_at,expires_at,created_at', provider_id: 'eq.' + provider.id, order: 'id' }),
+        rows('analysis_tool_payments', { select: 'id,subscription_id,method,reference,amount,currency,status,created_at', provider_id: 'eq.' + provider.id, order: 'id' }),
+        rows('analysis_tool_sessions', {
+          select: 'id,subscription_id,last_seen_at,expires_at,analysis_tool_subscriptions!inner(provider_id)',
+          'analysis_tool_subscriptions.provider_id': 'eq.' + provider.id,
+          revoked_at: 'is.null', expires_at: 'gt.' + new Date().toISOString(), order: 'id'
+        })
+      ]);
+      return { status: 200, body: { provider, clients, payments, sessions }, cookies };
+    }
+    if (data.action === 'manage') {
+      if (!uuid(data.subscriptionId) || !['extend','suspend','reset','resume'].includes(String(data.operation))) return fail('Invalid client action.');
+      const days = Number(data.days || 0);
+      if (data.operation === 'extend' && (!Number.isInteger(days) || days < 1 || days > 365)) return fail('Choose 1–365 days.');
+      const ok = await rpc('analysis_tool_manage_client', { p_provider_id: provider.id, p_subscription_id: data.subscriptionId,
+        p_action: data.operation, p_days: days });
+      if (!ok) return fail('This action is unavailable for the selected client.');
+      return { status: 200, body: { ok: true }, cookies };
+    }
+    if (data.action === 'verify_payment') {
+      if (!uuid(data.paymentId) || data.confirmed !== true) return fail('Confirm the payment first.');
+      const ownerQuery = new URLSearchParams({ select: 'owner_user_id', id: 'eq.' + provider.id, active: 'eq.true' });
+      const ownerResponse = await call('/rest/v1/analysis_tool_providers?' + ownerQuery);
+      const owner = ownerResponse.ok ? (await ownerResponse.json() as { owner_user_id: string }[])[0] : null;
+      if (!owner) return fail('Provider unavailable.');
+      const query = new URLSearchParams({ id: 'eq.' + data.paymentId, provider_id: 'eq.' + provider.id, status: 'eq.pending' });
+      const response = await call('/rest/v1/analysis_tool_payments?' + query, {
+        method: 'PATCH', headers: { Prefer: 'return=representation' },
+        body: JSON.stringify({ status: 'verified', verified_by: owner.owner_user_id, verified_at: new Date().toISOString() })
+      });
+      if (!response.ok || !(await response.json() as unknown[]).length) return fail('Pending payment not found.');
+      return { status: 200, body: { ok: true }, cookies };
+    }
+    const method = String(data.method || '');
+    const reference = typeof data.reference === 'string' ? data.reference.trim() : '';
+    const currency = typeof data.currency === 'string' ? data.currency.trim().toUpperCase() : '';
+    const amount = Number(data.amount);
+    if (!methods.includes(method) || !reference || reference.length > 120 || !/^[A-Z]{3,10}$/.test(currency) ||
+        !Number.isFinite(amount) || amount <= 0 || amount > 1e12) return fail('Enter valid payment details.');
+    if (data.action === 'activate') {
+      const email = typeof data.email === 'string' ? data.email.trim().toLowerCase() : '';
+      const username = typeof data.username === 'string' ? data.username.trim().toLowerCase() : '';
+      const start = typeof data.start === 'string' ? Date.parse(data.start) : NaN;
+      const expiry = typeof data.expiry === 'string' ? Date.parse(data.expiry) : NaN;
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 320 ||
+          !/^[a-z0-9][a-z0-9_.-]{2,39}$/.test(username) || !Number.isFinite(start) || !Number.isFinite(expiry) ||
+          expiry <= start || expiry <= Date.now() || data.verified !== true) return fail('Check the account, dates and payment confirmation.');
+      const userId = await rpc('analysis_tool_find_auth_user', { p_email: email });
+      if (!uuid(userId)) return fail('No confirmed existing account found for that email.');
+      await rpc('analysis_tool_activate_client', {
+        p_provider_id: provider.id, p_user_id: userId, p_username: username,
+        p_start: new Date(start).toISOString(), p_expiry: new Date(expiry).toISOString(),
+        p_method: method, p_reference: reference, p_amount: amount, p_currency: currency
+      });
+      return { status: 200, body: { ok: true }, cookies };
+    }
+    if (data.action === 'payment') {
+      if (!uuid(data.subscriptionId) || typeof data.verified !== 'boolean') return fail('Select a client and verification status.');
+      await rpc('analysis_tool_record_payment', { p_provider_id: provider.id, p_subscription_id: data.subscriptionId,
+        p_method: method, p_reference: reference, p_amount: amount, p_currency: currency, p_verified: data.verified });
+      return { status: 200, body: { ok: true }, cookies };
+    }
+    return fail('Unknown action.');
+  } catch (error) {
+    return { status: 400, body: { error: error instanceof Error ? error.message : 'Dashboard request failed.' }, cookies };
+  }
+}
+
+export async function dashboardHandler(req: IncomingMessage & { body?: unknown }, res: ServerResponse) {
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  try {
+    let body = req.body;
+    if (body === undefined && req.method === 'POST') {
+      let raw = '';
+      for await (const chunk of req) {
+        raw += chunk.toString();
+        if (Buffer.byteLength(raw) > 8192) { res.statusCode = 413; res.end(JSON.stringify({ error: 'Request too large.' })); return; }
+      }
+      try { body = JSON.parse(raw); } catch { body = null; }
+    } else if (typeof body === 'string') {
+      try { body = JSON.parse(body); } catch { body = null; }
+    }
+    const result = await dashboardAction({ method: req.method, origin: req.headers.origin, host: req.headers.host,
+      cookie: req.headers.cookie, body, secure: process.env.NODE_ENV === 'production' || process.env.VERCEL === '1'
+    }, { url: process.env.PUBLIC_SUPABASE_URL || '', anonKey: process.env.PUBLIC_SUPABASE_ANON_KEY || '',
+      serviceKey: process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY || '' });
+    if (result.cookies?.length) res.setHeader('Set-Cookie', result.cookies);
+    res.statusCode = result.status;
+    res.end(JSON.stringify(result.body));
+  } catch {
+    res.statusCode = 500; res.end(JSON.stringify({ error: 'Dashboard request failed.' }));
+  }
+}
