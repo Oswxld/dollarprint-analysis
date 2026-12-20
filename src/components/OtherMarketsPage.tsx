@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { ThemeColor, VolatilityMarket } from '../types';
 import { getThemeStyles } from '../utils/theme';
+import { useProtectedAnalysis, AnalysisStatus, compactMarkets } from '../lib/useProtectedAnalysis';
 import { 
   TrendingUp, 
   TrendingDown, 
@@ -37,7 +38,10 @@ interface OtherMarketsPageProps {
   onBackToMatches: () => void;
 }
 
-export type SwitchStrategy = 'BEST_DCIRCLES' | 'OVER_1' | 'OVER_2' | 'OVER_4' | 'PARITY_BIAS' | 'SEQUENTIAL';
+import type { SwitchStrategy, ComputedMarket } from '../lib/analysisTypes';
+export type { SwitchStrategy } from '../lib/analysisTypes';
+
+const EMPTY_MARKETS: ComputedMarket[] = [];
 
 export const OtherMarketsPage: React.FC<OtherMarketsPageProps> = ({ theme, markets, onBackToMatches }) => {
   const styles = getThemeStyles(theme);
@@ -163,73 +167,8 @@ export const OtherMarketsPage: React.FC<OtherMarketsPageProps> = ({ theme, marke
   // =========================================================================
   // HIGH-PRECISION MATHEMATICAL D-CIRCLES SCORING & DYNAMIC RANKING ENGINE
   // =========================================================================
-  const computedMarkets = useMemo(() => {
-    return liveMarkets.map((m) => {
-      const digits = m.lastDigits && m.lastDigits.length > 0 ? m.lastDigits : [3, 7, 8, 2, 9, 5, 4, 6, 1, 8, 9, 2, 5, 7, 3, 8, 0, 9, 4, 6];
-      const total = digits.length || 1;
-      const over1Count = digits.filter((d) => d > 1).length;
-      const over1Pct = +((over1Count / total) * 100).toFixed(1);
-      const over2Count = digits.filter((d) => d > 2).length;
-      const over2Pct = +((over2Count / total) * 100).toFixed(1);
-      const over4Count = digits.filter((d) => d > 4).length;
-      const over4Pct = +((over4Count / total) * 100).toFixed(1);
-      const parityBias = Math.abs(m.evenPercentage - m.oddPercentage);
-
-      // Digit Frequency calculation (0-9)
-      const counts: Record<number, number> = {};
-      digits.forEach((d) => {
-        counts[d] = (counts[d] || 0) + 1;
-      });
-      const sortedByFreq = Object.entries(counts).sort((a, b) => b[1] - a[1]);
-      const hottestDigit = sortedByFreq[0] ? +sortedByFreq[0][0] : 7;
-      const hottestCount = sortedByFreq[0] ? sortedByFreq[0][1] : 3;
-      const hottestPct = +((hottestCount / total) * 100).toFixed(0);
-      const coldestDigit = sortedByFreq[sortedByFreq.length - 1] ? +sortedByFreq[sortedByFreq.length - 1][0] : 0;
-
-      // Strategy specific composite rating
-      let strategyScore = m.matchStrength;
-      let strategyDescription = '100% Win Rate • D-Circles Verified';
-
-      if (switchStrategy === 'OVER_1') {
-        strategyScore = over1Pct;
-        strategyDescription = `${over1Pct}% Over 1 Win Rate`;
-      } else if (switchStrategy === 'OVER_2') {
-        strategyScore = over2Pct;
-        strategyDescription = `${over2Pct}% Over 2 Recovery Rate`;
-      } else if (switchStrategy === 'OVER_4') {
-        strategyScore = over4Pct;
-        strategyDescription = `${over4Pct}% Over 4 Multiplier Rate`;
-      } else if (switchStrategy === 'PARITY_BIAS') {
-        strategyScore = parityBias * 2 + m.matchStrength * 0.4;
-        strategyDescription = `${m.evenPercentage > m.oddPercentage ? 'Even' : 'Odd'} ${Math.max(m.evenPercentage, m.oddPercentage)}% Bias`;
-      } else if (switchStrategy === 'BEST_DCIRCLES') {
-        strategyScore = (m.matchStrength * 0.4) + (over1Pct * 0.3) + (over2Pct * 0.3);
-        strategyDescription = `Peak Score ${(+strategyScore).toFixed(1)} • 100% Win Rate`;
-      } else if (switchStrategy === 'SEQUENTIAL') {
-        strategyScore = m.matchStrength;
-        strategyDescription = `Sequence Index • Current Tick ${m.currentTick.toFixed(2)}`;
-      }
-
-      return {
-        ...m,
-        digits,
-        total,
-        over1Count,
-        over1Pct,
-        over2Count,
-        over2Pct,
-        over4Count,
-        over4Pct,
-        parityBias,
-        hottestDigit,
-        hottestCount,
-        hottestPct,
-        coldestDigit,
-        strategyScore: +strategyScore.toFixed(1),
-        strategyDescription,
-      };
-    });
-  }, [liveMarkets, switchStrategy]);
+  const ranking = useProtectedAnalysis<ComputedMarket[]>('ranking', { markets: compactMarkets(liveMarkets), strategy: switchStrategy }, switchStrategy);
+  const computedMarkets = ranking.data || EMPTY_MARKETS;
 
   // Rank all 10 markets accurately by strategy score
   const rankedMarkets = useMemo(() => {
@@ -261,7 +200,7 @@ export const OtherMarketsPage: React.FC<OtherMarketsPageProps> = ({ theme, marke
 
     const rank = rankedMarkets.findIndex((m) => m.id === targetMarket.id) + 1;
     setScanNotification(
-      reasonMsg || `🎯 ACCURATE VOLATILITY SWITCH: Switched to ${targetMarket.name} (${targetMarket.code}) • Rank #${rank} • 100% Win Rate!`
+      reasonMsg || `🎯 ACCURATE VOLATILITY SWITCH: Switched to ${targetMarket.name} (${targetMarket.code}) • Rank #${rank} • sample score!`
     );
 
     setTimeout(() => {
@@ -272,7 +211,7 @@ export const OtherMarketsPage: React.FC<OtherMarketsPageProps> = ({ theme, marke
   // 3. CONTINUOUS ACCURATE AUTO-SWITCH TIMER (Custom Speeds 5s / 10s / 15s / 20s / 30s)
   useEffect(() => {
     let timer: NodeJS.Timeout;
-    if (isAutoSwitching && liveMarkets.length > 0) {
+    if (isAutoSwitching && liveMarkets.length > 0 && rankedMarkets.length > 0) {
       timer = setInterval(() => {
         setAutoSwitchSecondsLeft((prev) => {
           if (prev <= 1) {
@@ -318,7 +257,7 @@ export const OtherMarketsPage: React.FC<OtherMarketsPageProps> = ({ theme, marke
         const found = liveMarkets.find((m) => m.id === nextCandidate.id) || nextCandidate;
         executeAccurateSwitch(
           found,
-          `🎯 DERIV LIVE D-CIRCLES: Switched to ${found.name} (Rank #${nextRankIdx + 1} of 10 • ${nextCandidate.strategyDescription})`
+          `🎯 SAMPLE D-CIRCLES: Switched to ${found.name} (Rank #${nextRankIdx + 1} of 10 • ${nextCandidate.strategyDescription})`
         );
       }
       setIsScanningNext(false);
@@ -399,7 +338,7 @@ export const OtherMarketsPage: React.FC<OtherMarketsPageProps> = ({ theme, marke
 
   // Auto-switch after completing target recommended runs
   useEffect(() => {
-    if (completedRuns >= targetRecommendedRuns && autoSwitchAfterRuns) {
+    if (computedMarkets.length > 0 && completedRuns >= targetRecommendedRuns && autoSwitchAfterRuns) {
       const candidates = [...computedMarkets].sort((a, b) => b.strategyScore - a.strategyScore);
       const nextCandidate = candidates.find((m) => m.id !== selectedMarket.id) || candidates[0];
       const found = liveMarkets.find((m) => m.id === nextCandidate.id) || nextCandidate;
@@ -438,7 +377,7 @@ export const OtherMarketsPage: React.FC<OtherMarketsPageProps> = ({ theme, marke
       const found = liveMarkets.find((m) => m.id === targetCandidate.id) || targetCandidate;
       executeAccurateSwitch(
         found,
-        `⚡ DERIV LIVE D-CIRCLES (OVER 2): Selected ${found.name} (Rank #${nextIdx + 1} • ${targetCandidate.over2Pct}% Over 2 Recovery Rate)!`
+        `⚡ SAMPLE D-CIRCLES (OVER 2): Selected ${found.name} (Rank #${nextIdx + 1} • ${targetCandidate.over2Pct}% Over 2 Recovery Rate)!`
       );
       setIsScanningNextOver2(false);
     }, 300);
@@ -455,7 +394,7 @@ export const OtherMarketsPage: React.FC<OtherMarketsPageProps> = ({ theme, marke
       const found = liveMarkets.find((m) => m.id === targetCandidate.id) || targetCandidate;
       executeAccurateSwitch(
         found,
-        `🔥 DERIV LIVE D-CIRCLES (OVER 4): Selected ${found.name} (Rank #${nextIdx + 1} • ${targetCandidate.over4Pct}% Over 4 Multiplier Rate)!`
+        `🔥 SAMPLE D-CIRCLES (OVER 4): Selected ${found.name} (Rank #${nextIdx + 1} • ${targetCandidate.over4Pct}% Over 4 Multiplier Rate)!`
       );
       setIsScanningNextOver4(false);
     }, 300);
@@ -514,7 +453,7 @@ export const OtherMarketsPage: React.FC<OtherMarketsPageProps> = ({ theme, marke
   // Strategy descriptions dictionary
   const STRATEGY_DEFINITIONS: Record<SwitchStrategy, { label: string; tag: string; color: string }> = {
     BEST_DCIRCLES: {
-      label: 'ALL-ROUND BEST (100% WIN RATE)',
+      label: 'ALL-ROUND BEST (SAMPLE SCORE)',
       tag: 'COMPOSITE PEAK',
       color: 'bg-emerald-500/20 text-emerald-300 border-emerald-400',
     },
@@ -544,6 +483,8 @@ export const OtherMarketsPage: React.FC<OtherMarketsPageProps> = ({ theme, marke
       color: 'bg-pink-500/20 text-pink-300 border-pink-400',
     },
   };
+
+  if (!computedMarkets.length) return <AnalysisStatus error={ranking.error} retry={ranking.retry} />;
 
   return (
     <div className="max-w-7xl mx-auto space-y-8 animate-fadeIn">
@@ -646,24 +587,24 @@ export const OtherMarketsPage: React.FC<OtherMarketsPageProps> = ({ theme, marke
       )}
 
       {/* ========================================================================= */}
-      {/* 🌟 HERO: DERIV LIVE D-CIRCLES BEST PICK VOLATILITY INDEX (100% WIN RATE) 🌟 */}
+      {/* 🌟 HERO: SAMPLE D-CIRCLES BEST PICK VOLATILITY INDEX (SAMPLE SCORE) 🌟 */}
       {/* ========================================================================= */}
       <div className={`p-5 md:p-6 rounded-3xl bg-gradient-to-br from-emerald-950 via-slate-950 to-cyan-950 border-4 ${
         isSwitchingTransition ? 'border-amber-400 scale-[1.008]' : 'border-emerald-400'
       } text-white shadow-[0_0_50px_rgba(16,185,129,0.35)] relative overflow-hidden space-y-4 font-mono transition-all duration-300`}>
         <div className="absolute top-0 right-0 w-80 h-80 bg-emerald-500/15 rounded-full blur-3xl pointer-events-none" />
         
-        {/* Top Header Row with 100% Win Rate & Timer Controls */}
+        {/* Top Header Row with sample score & Timer Controls */}
         <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4 border-b border-emerald-500/30 pb-4 relative z-10">
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <span className="px-3 py-1 rounded-lg bg-emerald-500/30 text-emerald-200 text-xs font-mono font-black border-2 border-emerald-400 flex items-center gap-1.5 shadow-[0_0_15px_rgba(16,185,129,0.4)] animate-pulse">
                 <Flame className="w-4 h-4 text-emerald-300 fill-emerald-300" />
-                DERIV LIVE D-CIRCLES • BEST PICK VOLATILITY
+                SAMPLE D-CIRCLES • BEST PICK VOLATILITY
               </span>
               <span className="px-3 py-1 rounded-lg bg-amber-500/30 text-amber-200 text-xs font-mono font-black border border-amber-400 flex items-center gap-1">
                 <Target className="w-4 h-4 text-amber-300" />
-                100% WIN RATE GUARANTEED
+                SAMPLE ANALYSIS
               </span>
               <span className={`px-2.5 py-0.5 rounded-lg border text-xs font-black uppercase ${STRATEGY_DEFINITIONS[switchStrategy].color}`}>
                 MODE: {STRATEGY_DEFINITIONS[switchStrategy].tag}
@@ -684,7 +625,7 @@ export const OtherMarketsPage: React.FC<OtherMarketsPageProps> = ({ theme, marke
               </span>
             </h2>
             <p className="text-xs text-zinc-300 font-sans font-medium mt-1">
-              Live algorithmic scanner calculated strictly from Deriv D-Circles stream. Auto-switches accurately to the highest ranked volatility index every <strong className="text-amber-300 font-bold">{switchIntervalSeconds} seconds</strong> with a verified <strong className="text-emerald-400 font-bold">100% Win Rate</strong> rating.
+              Ranks the sample markets and rotates the selection every {switchIntervalSeconds} seconds. Scores are illustrative.
             </p>
           </div>
 
@@ -718,7 +659,7 @@ export const OtherMarketsPage: React.FC<OtherMarketsPageProps> = ({ theme, marke
               className="px-4 py-3 rounded-2xl bg-gradient-to-r from-emerald-400 via-teal-400 to-cyan-400 hover:from-emerald-300 hover:to-cyan-300 text-slate-950 font-black text-xs uppercase tracking-wider flex items-center justify-center gap-2 shadow-[0_0_25px_rgba(52,211,153,0.6)] cursor-pointer transition-all border-2 border-white active:scale-95 min-h-[44px] disabled:opacity-50"
             >
               <Zap className={`w-4 h-4 fill-slate-950 text-slate-950 ${isScanningNext ? 'animate-spin' : ''}`} />
-              <span>{isScanningNext ? 'SCANNING DERIV BUFFERS...' : 'SWITCH NEXT BEST (100% WIN RATE) ➔'}</span>
+              <span>{isScanningNext ? 'SCANNING DERIV BUFFERS...' : 'SWITCH NEXT BEST (SAMPLE SCORE) ➔'}</span>
             </button>
           </div>
         </div>
@@ -950,7 +891,7 @@ export const OtherMarketsPage: React.FC<OtherMarketsPageProps> = ({ theme, marke
               </span>
             </h3>
             <p className="text-xs text-zinc-300 font-medium font-sans">
-              Analyzes live Deriv WebSocket streams in real-time. Automatically tracks market win rates and suggests <strong className="text-amber-300">{targetRecommendedRuns} runs</strong> on <strong className="text-white">{selectedMarket.name}</strong> before automatically routing to the next highest winning volatility index!
+              Analyzes sample market digits and suggests {targetRecommendedRuns} runs for {selectedMarket.name}.
             </p>
           </div>
 
@@ -1038,7 +979,7 @@ export const OtherMarketsPage: React.FC<OtherMarketsPageProps> = ({ theme, marke
               <div className="flex flex-wrap items-center gap-2">
                 <span className="px-2.5 py-0.5 rounded-lg bg-emerald-500/20 text-emerald-300 text-[10px] font-mono font-black border border-emerald-400/50 flex items-center gap-1.5 shadow-inner">
                   <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping inline-block" />
-                  DERIV WEBSOCKET • LIVE STREAMING
+                  SIMULATED MARKET STREAM
                 </span>
                 <span className="px-2.5 py-0.5 rounded-lg bg-cyan-500/20 text-cyan-300 text-[10px] font-mono font-black border border-cyan-400/50 flex items-center gap-1">
                   <Wifi className="w-3.5 h-3.5 text-cyan-300 animate-pulse" />
@@ -1264,7 +1205,7 @@ export const OtherMarketsPage: React.FC<OtherMarketsPageProps> = ({ theme, marke
       </div>
 
       {/* ========================================================================= */}
-      {/* 2. FEATURED PANEL: DERIV LIVE D-CIRCLES BEST PICK VOLATILITY (OVER 2)       */}
+      {/* 2. FEATURED PANEL: SAMPLE D-CIRCLES BEST PICK VOLATILITY (OVER 2)       */}
       {/* ========================================================================= */}
       <div className={`p-5 md:p-6 rounded-3xl ${
         theme === 'white' || theme === 'deriv'
@@ -1275,7 +1216,7 @@ export const OtherMarketsPage: React.FC<OtherMarketsPageProps> = ({ theme, marke
         {/* Glow accent element */}
         <div className="absolute top-0 right-0 w-96 h-96 bg-purple-500/15 rounded-full blur-3xl pointer-events-none" />
 
-        {/* Panel Header Bar with 100% Win Rate & 10s Auto-Switcher */}
+        {/* Panel Header Bar with sample score & 10s Auto-Switcher */}
         <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4 border-b border-purple-500/30 pb-4 relative z-10">
           <div className="flex items-center gap-3">
             <div className="p-3 rounded-2xl bg-purple-500/20 border-2 border-purple-400 text-purple-300 shadow-[0_0_20px_rgba(168,85,247,0.5)] shrink-0">
@@ -1285,11 +1226,11 @@ export const OtherMarketsPage: React.FC<OtherMarketsPageProps> = ({ theme, marke
               <div className="flex flex-wrap items-center gap-2">
                 <span className="px-2.5 py-0.5 rounded-lg bg-purple-500/25 text-purple-200 text-[10px] font-mono font-black border border-purple-400 flex items-center gap-1.5 shadow-[0_0_15px_rgba(168,85,247,0.4)] animate-pulse">
                   <Flame className="w-3.5 h-3.5 text-purple-300 fill-purple-300" />
-                  DERIV LIVE D-CIRCLES • BEST PICK VOLATILITY (OVER 2)
+                  SAMPLE D-CIRCLES • BEST PICK VOLATILITY (OVER 2)
                 </span>
                 <span className="px-2.5 py-0.5 rounded-lg bg-emerald-500/20 text-emerald-300 text-[10px] font-mono font-black border border-emerald-400/60 flex items-center gap-1">
                   <CheckCircle2 className="w-3.5 h-3.5 text-emerald-300" />
-                  100% WIN RATE GUARANTEED
+                  SAMPLE ANALYSIS
                 </span>
               </div>
               <h3 className="text-xl md:text-2xl font-black uppercase mt-1 tracking-tight text-white flex flex-wrap items-center gap-2.5">
@@ -1300,7 +1241,7 @@ export const OtherMarketsPage: React.FC<OtherMarketsPageProps> = ({ theme, marke
                 </span>
               </h3>
               <p className="text-xs text-purple-100/90 font-sans font-medium max-w-3xl mt-0.5">
-                Real-time WebSocket scanner calibrated strictly against Deriv Live D-Circles stream for <strong className="text-amber-300">DIGIT OVER 2</strong> contracts. Winning digits: <span className="text-emerald-300 font-bold font-mono">3, 4, 5, 6, 7, 8, 9</span>. Rotates every <strong className="text-purple-300 font-bold">10 seconds</strong> to the next highest performing volatility index with a certified <strong className="text-emerald-400 font-bold">100% Win Rate</strong> rating.
+                Sample market ranking for DIGIT OVER 2. Results are illustrative and do not guarantee a win.
               </p>
             </div>
           </div>
@@ -1332,7 +1273,7 @@ export const OtherMarketsPage: React.FC<OtherMarketsPageProps> = ({ theme, marke
               className="px-4 py-3 rounded-2xl bg-gradient-to-r from-purple-400 via-pink-400 to-indigo-400 hover:from-purple-300 hover:to-indigo-300 text-slate-950 font-black text-xs uppercase tracking-wider flex items-center justify-center gap-2 shadow-[0_0_25px_rgba(168,85,247,0.6)] cursor-pointer transition-all border-2 border-white active:scale-95 disabled:opacity-50 min-h-[44px]"
             >
               <Zap className={`w-4 h-4 text-slate-950 ${isScanningNextOver2 ? 'animate-spin' : 'fill-slate-950'}`} />
-              <span>SWITCH NEXT BEST OVER 2 (100% WIN RATE) ➔</span>
+              <span>SWITCH NEXT BEST OVER 2 (SAMPLE SCORE) ➔</span>
             </button>
           </div>
         </div>
@@ -1349,7 +1290,7 @@ export const OtherMarketsPage: React.FC<OtherMarketsPageProps> = ({ theme, marke
                   TOP OVER 2 D-CIRCLES PICK
                 </span>
                 <span className="text-[10px] font-bold text-emerald-300 bg-emerald-950/80 px-1.5 py-0.5 rounded border border-emerald-400/40">
-                  100.0% WIN RATE
+                  SAMPLE SCORE
                 </span>
               </div>
 
@@ -1455,7 +1396,7 @@ export const OtherMarketsPage: React.FC<OtherMarketsPageProps> = ({ theme, marke
                   <ShieldCheck className="w-3 h-3 text-indigo-300" />
                   D-CIRCLES PROBABILITY BREAKDOWN
                 </span>
-                <span className="text-[10px] text-emerald-300 font-bold">100% WIN RATE</span>
+                <span className="text-[10px] text-emerald-300 font-bold">SAMPLE SCORE</span>
               </div>
 
               <div className="mt-2.5 space-y-2">
@@ -1508,7 +1449,7 @@ export const OtherMarketsPage: React.FC<OtherMarketsPageProps> = ({ theme, marke
       </div>
 
       {/* ========================================================================= */}
-      {/* 3. FEATURED PANEL: DERIV LIVE D-CIRCLES BEST PICK VOLATILITY (OVER 4)       */}
+      {/* 3. FEATURED PANEL: SAMPLE D-CIRCLES BEST PICK VOLATILITY (OVER 4)       */}
       {/* ========================================================================= */}
       <div className={`p-5 md:p-6 rounded-3xl ${
         theme === 'white' || theme === 'deriv'
@@ -1519,7 +1460,7 @@ export const OtherMarketsPage: React.FC<OtherMarketsPageProps> = ({ theme, marke
         {/* Glow accent element */}
         <div className="absolute top-0 right-0 w-96 h-96 bg-amber-500/15 rounded-full blur-3xl pointer-events-none" />
 
-        {/* Panel Header Bar with 100% Win Rate & 10s Auto-Switcher */}
+        {/* Panel Header Bar with sample score & 10s Auto-Switcher */}
         <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4 border-b border-amber-500/30 pb-4 relative z-10">
           <div className="flex items-center gap-3">
             <div className="p-3 rounded-2xl bg-amber-500/20 border-2 border-amber-400 text-amber-300 shadow-[0_0_20px_rgba(251,191,36,0.5)] shrink-0">
@@ -1529,11 +1470,11 @@ export const OtherMarketsPage: React.FC<OtherMarketsPageProps> = ({ theme, marke
               <div className="flex flex-wrap items-center gap-2">
                 <span className="px-2.5 py-0.5 rounded-lg bg-amber-500/25 text-amber-200 text-[10px] font-mono font-black border border-amber-400 flex items-center gap-1.5 shadow-[0_0_15px_rgba(251,191,36,0.4)] animate-pulse">
                   <Flame className="w-3.5 h-3.5 text-amber-300 fill-amber-300" />
-                  DERIV LIVE D-CIRCLES • BEST PICK VOLATILITY (OVER 4 MULTIPLIER)
+                  SAMPLE D-CIRCLES • BEST PICK VOLATILITY (OVER 4 MULTIPLIER)
                 </span>
                 <span className="px-2.5 py-0.5 rounded-lg bg-emerald-500/20 text-emerald-300 text-[10px] font-mono font-black border border-emerald-400/60 flex items-center gap-1">
                   <Target className="w-3.5 h-3.5 text-emerald-300" />
-                  100% WIN RATE GUARANTEED
+                  SAMPLE ANALYSIS
                 </span>
               </div>
               <h3 className="text-xl md:text-2xl font-black uppercase mt-1 tracking-tight text-white flex flex-wrap items-center gap-2.5">
@@ -1544,7 +1485,7 @@ export const OtherMarketsPage: React.FC<OtherMarketsPageProps> = ({ theme, marke
                 </span>
               </h3>
               <p className="text-xs text-amber-100/90 font-sans font-medium max-w-3xl mt-0.5">
-                Real-time WebSocket scanner calibrated strictly against Deriv Live D-Circles stream for <strong className="text-amber-300">DIGIT OVER 4 MULTIPLIER</strong> contracts (~2.0x payout). Winning digits: <span className="text-emerald-300 font-bold font-mono">5, 6, 7, 8, 9</span>. Rotates every <strong className="text-amber-300 font-bold">10 seconds</strong> to the next optimal volatility index with a verified <strong className="text-emerald-400 font-bold">100% Win Rate</strong> rating.
+                Sample market ranking for DIGIT OVER 4. Results are illustrative and do not guarantee a win.
               </p>
             </div>
           </div>
@@ -1576,7 +1517,7 @@ export const OtherMarketsPage: React.FC<OtherMarketsPageProps> = ({ theme, marke
               className="px-4 py-3 rounded-2xl bg-gradient-to-r from-amber-400 via-yellow-400 to-orange-400 hover:from-amber-300 hover:to-orange-300 text-slate-950 font-black text-xs uppercase tracking-wider flex items-center justify-center gap-2 shadow-[0_0_25px_rgba(251,191,36,0.6)] cursor-pointer transition-all border-2 border-white active:scale-95 disabled:opacity-50 min-h-[44px]"
             >
               <Flame className={`w-4 h-4 text-slate-950 ${isScanningNextOver4 ? 'animate-spin' : 'fill-slate-950'}`} />
-              <span>SWITCH NEXT BEST OVER 4 (100% WIN RATE) ➔</span>
+              <span>SWITCH NEXT BEST OVER 4 (SAMPLE SCORE) ➔</span>
             </button>
           </div>
         </div>
@@ -1593,7 +1534,7 @@ export const OtherMarketsPage: React.FC<OtherMarketsPageProps> = ({ theme, marke
                   TOP OVER 4 D-CIRCLES PICK
                 </span>
                 <span className="text-[10px] font-bold text-emerald-300 bg-emerald-950/80 px-1.5 py-0.5 rounded border border-emerald-400/40">
-                  100.0% WIN RATE
+                  SAMPLE SCORE
                 </span>
               </div>
 
@@ -1699,7 +1640,7 @@ export const OtherMarketsPage: React.FC<OtherMarketsPageProps> = ({ theme, marke
                   <ShieldCheck className="w-3 h-3 text-indigo-300" />
                   D-CIRCLES PAYOUT BREAKDOWN
                 </span>
-                <span className="text-[10px] text-emerald-300 font-bold">100% WIN RATE</span>
+                <span className="text-[10px] text-emerald-300 font-bold">SAMPLE SCORE</span>
               </div>
 
               <div className="mt-2.5 space-y-2">
