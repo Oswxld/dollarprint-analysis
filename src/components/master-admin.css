@@ -1,0 +1,21 @@
+.ma-shell .ma-login { max-width:540px; padding-top:clamp(32px,8vh,100px); }
+.ma-shell .ma-nav a { margin:12px; }
+.ma-tabs { display:flex; gap:8px; flex-wrap:wrap; margin:0 0 18px; }
+.ma-tabs button { background:#303744; border:1px solid var(--line); color:var(--muted); padding:10px 16px; border-radius:14px; text-transform:capitalize; font-weight:650; }
+.ma-tabs button.selected { background:#492b35; color:#ff9ba4; }
+.ma-row { padding:16px 0; border-bottom:1px solid var(--line); }
+.ma-row:last-child { border-bottom:0; }
+.ma-row-head { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; }
+.ma-row h3 { font-size:17px; font-weight:700; margin:0; }
+.ma-row p, .ma-clients { color:var(--muted); font-size:14px; }
+.ma-clients { background:#222832; padding:12px; border-radius:12px; }
+.ma-clients > div { display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap; padding:7px 0; }
+.ma-shell .pd-card > h2 { margin:0 0 12px; }
+.ma-shell .pd-card > h2:not(:first-child) { margin-top:24px; }
+@media(max-width:760px) {
+ .ma-shell .pd-layout { display:flex; flex-direction:column; }
+ .ma-shell .pd-nav { flex-direction:row; flex-wrap:wrap; padding:8px; border-right:0; border-bottom:1px solid var(--line); }
+ .ma-shell .pd-nav button { padding:9px; font-size:12px; }
+ .ma-shell .pd-nav a { margin:5px; }
+ .ma-shell .pd-header { flex-wrap:wrap; gap:8px; }
+}
