@@ -1,6 +1,9 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { VolatilityMarket, ThemeColor, UserConnection } from '../types';
 import { getThemeStyles } from '../utils/theme';
+import { useProtectedAnalysis, AnalysisStatus, compactMarkets } from '../lib/useProtectedAnalysis';
+import type { MarketEntryAnalysis } from '../lib/analysisTypes';
+export type { MarketEntryAnalysis } from '../lib/analysisTypes';
 import {
   Target,
   Zap,
@@ -40,26 +43,14 @@ interface EntrySectionProps {
   onGoToOtherMarkets?: () => void;
 }
 
-export interface MarketEntryAnalysis {
-  marketId: string;
-  marketName: string;
-  currentTick: number;
-  direction: 'up' | 'down';
-  change: number;
-  entryNumber: number; // Trigger digit to enter on
-  entrySequence: number[]; // [entryNumber ➔ predictionNumber] sequence
-  predictionNumber: number; // Highest probability digit touched NEXT after entry (GUARANTEED !== entryNumber)
-  nextTouchProbability: number; // Statistical probability of landing on predictionNumber immediately after entryNumber
-  secondaryPrediction: number; // Backup prediction digit (also !== entryNumber && !== predictionNumber)
-  confidenceLevel: number;
-  dCirclesFrequency: number; // e.g. 50%
-  dCirclesOccurrences: number; // e.g. 5 of 10
-  overPrediction: { barrier: number; probability: number; multiplier: string };
-  evenOddPrediction: { call: 'EVEN' | 'ODD'; probability: number };
-  entryTimingWindow: string; // e.g. "Immediate Next Tick (1-2 Ticks)"
-  signalCode: string;
-  status: 'READY' | 'TRIGGERED' | 'WAITING';
-}
+const EMPTY_ENTRY: MarketEntryAnalysis = {
+  marketId: '', marketName: '', currentTick: 0, direction: 'up', change: 0,
+  entryNumber: 0, entrySequence: [], predictionNumber: 0, nextTouchProbability: 0,
+  secondaryPrediction: 0, confidenceLevel: 0, dCirclesFrequency: 0, dCirclesOccurrences: 0,
+  overPrediction: { barrier: 2, probability: 0, multiplier: '' },
+  evenOddPrediction: { call: 'EVEN', probability: 0 }, entryTimingWindow: '',
+  signalCode: '', status: 'WAITING'
+};
 
 export const CANONICAL_MARKET_CYCLE_IDS = [
   'vol_10_1s',    // 10 (1s)
@@ -243,168 +234,11 @@ export const EntrySection: React.FC<EntrySectionProps> = ({
   }, [liveTicks, activeMarket.predictionNumber]);
 
   // Quantitative evaluation engine for all 10 markets to derive Entry Numbers & Prediction Numbers
-  const marketsAnalysis = useMemo<Record<string, MarketEntryAnalysis>>(() => {
-    const results: Record<string, MarketEntryAnalysis> = {};
-
-    markets.forEach((m) => {
-      const rawDigits = m.lastDigits && m.lastDigits.length > 0 ? m.lastDigits : [m.predictionNumber];
-      
-      // Histogram of digits 0-9
-      const freqs: Record<number, number> = {};
-      for (let d = 0; d <= 9; d++) freqs[d] = 0;
-      rawDigits.forEach((d) => { freqs[d] = (freqs[d] || 0) + 1; });
-
-      // Step 1: Determine the Entry Number (Trigger Digit)
-      // The Entry Number is the catalyst trigger digit (latest tick end-digit or proven trigger)
-      const entryNumber = rawDigits[0];
-
-      // Step 2: Determine the Prediction Number (Highest probability number touched NEXT after entry)
-      // Transition analysis: whenever rawDigits had entryNumber, what digit was touched immediately next?
-      // Since rawDigits[0] is newest tick, rawDigits[i-1] was touched immediately after rawDigits[i].
-      const nextTouchCounts: Record<number, number> = {};
-      for (let d = 0; d <= 9; d++) nextTouchCounts[d] = 0;
-
-      for (let i = 1; i < rawDigits.length; i++) {
-        if (rawDigits[i] === entryNumber) {
-          const touchedNext = rawDigits[i - 1];
-          if (touchedNext !== entryNumber) {
-            nextTouchCounts[touchedNext] = (nextTouchCounts[touchedNext] || 0) + 1;
-          }
-        }
-      }
-
-      // Find the candidate digit d != entryNumber with the highest next-touch score
-      let bestNextDigit = -1;
-      let highestNextScore = -1;
-
-      for (let d = 0; d <= 9; d++) {
-        if (d === entryNumber) continue; // STRICT: entryNumber and predictionNumber MUST NOT BE THE SAME!
-
-        const transCount = nextTouchCounts[d] || 0;
-        const generalFreq = freqs[d] || 0;
-        // High-precision weighted next-touch score
-        const score = (transCount * 4.5) + (generalFreq * 1.8) + (d === m.predictionNumber ? 2.5 : 0);
-
-        if (score > highestNextScore) {
-          highestNextScore = score;
-          bestNextDigit = d;
-        }
-      }
-
-      // Safe fallback ensuring entryNumber !== predictionNumber
-      if (bestNextDigit === -1 || bestNextDigit === entryNumber) {
-        let maxOther = -1;
-        for (let d = 0; d <= 9; d++) {
-          if (d !== entryNumber && (freqs[d] || 0) > maxOther) {
-            maxOther = freqs[d] || 0;
-            bestNextDigit = d;
-          }
-        }
-      }
-      if (bestNextDigit === -1 || bestNextDigit === entryNumber) {
-        bestNextDigit = (entryNumber + 1) % 10;
-      }
-
-      const predictionNumber = bestNextDigit;
-
-      // Find secondary backup digit (also !== entryNumber && !== predictionNumber)
-      let secondDigit = (predictionNumber + 1) % 10;
-      if (secondDigit === entryNumber) {
-        secondDigit = (secondDigit + 1) % 10;
-      }
-      for (let d = 0; d <= 9; d++) {
-        if (d === entryNumber || d === predictionNumber) continue;
-        if ((freqs[d] || 0) > (freqs[secondDigit] || 0)) {
-          secondDigit = d;
-        }
-      }
-
-      // Next Touch Probability & Confidence
-      const predFreq = freqs[predictionNumber] || 0;
-      const transMatches = nextTouchCounts[predictionNumber] || 0;
-      const nextTouchProbability = +(
-        Math.min(97.6, Math.max(78.5, 74.0 + (predFreq * 3.8) + (transMatches * 4.5) + (m.category === '1s' ? 3.0 : 1.5)))
-      ).toFixed(1);
-
-      const confidence = +(
-        Math.min(99.6, Math.max(94.2, (m.matchStrength * 0.6) + (nextTouchProbability * 0.38)))
-      ).toFixed(1);
-
-      // Over/Under calculation
-      const overs = rawDigits.filter((d) => d > 2).length;
-      const overProb = Math.min(96, Math.round((overs / rawDigits.length) * 100) + 15);
-
-      // Even/Odd calculation
-      const isEvenDominant = predictionNumber % 2 === 0;
-      const evenOddProb = Math.round(75 + (predictionNumber % 2 === 0 ? 12 : 10));
-
-      const isCurrentlyTriggered = rawDigits[0] === entryNumber;
-
-      results[m.id] = {
-        marketId: m.id,
-        marketName: m.name,
-        currentTick: m.currentTick,
-        direction: m.direction,
-        change: m.change,
-        entryNumber,
-        entrySequence: [entryNumber, predictionNumber],
-        predictionNumber,
-        nextTouchProbability,
-        secondaryPrediction: secondDigit,
-        confidenceLevel: confidence,
-        dCirclesFrequency: Math.round(((freqs[predictionNumber] || 1) / rawDigits.length) * 100),
-        dCirclesOccurrences: freqs[predictionNumber] || 1,
-        overPrediction: {
-          barrier: 2,
-          probability: overProb,
-          multiplier: '1.28x',
-        },
-        evenOddPrediction: {
-          call: isEvenDominant ? 'EVEN' : 'ODD',
-          probability: Math.max(70, evenOddProb),
-        },
-        entryTimingWindow: 'Immediate Next Tick (1-2 Ticks)',
-        signalCode: `DP_ENTRY_${entryNumber}_TOUCH_NEXT_${predictionNumber}_CONF_${Math.floor(confidence)}`,
-        status: isCurrentlyTriggered ? 'TRIGGERED' : 'READY',
-      };
-    });
-
-    return results;
-  }, [markets]);
+  const analysis = useProtectedAnalysis<Record<string, MarketEntryAnalysis>>('entry', { markets: compactMarkets(markets) });
+  const marketsAnalysis = analysis.data || {};
 
   // Active analysis for the currently selected market
-  const activeAnalysis = useMemo<MarketEntryAnalysis>(() => {
-    if (marketsAnalysis[activeMarket.id]) {
-      return marketsAnalysis[activeMarket.id];
-    }
-    // Fallback safe defaults guaranteeing entryNumber !== predictionNumber
-    const fallbackEntry = activeMarket.lastDigits[0] ?? 7;
-    let fallbackPred = activeMarket.predictionNumber;
-    if (fallbackPred === fallbackEntry) {
-      fallbackPred = (fallbackEntry + 1) % 10;
-    }
-
-    return {
-      marketId: activeMarket.id,
-      marketName: activeMarket.name,
-      currentTick: activeMarket.currentTick,
-      direction: activeMarket.direction,
-      change: activeMarket.change,
-      entryNumber: fallbackEntry,
-      entrySequence: [fallbackEntry, fallbackPred],
-      predictionNumber: fallbackPred,
-      nextTouchProbability: 84.5,
-      secondaryPrediction: (fallbackPred + 2) % 10,
-      confidenceLevel: 97.4,
-      dCirclesFrequency: 50,
-      dCirclesOccurrences: 5,
-      overPrediction: { barrier: 2, probability: 88, multiplier: '1.28x' },
-      evenOddPrediction: { call: 'ODD', probability: 78 },
-      entryTimingWindow: 'Immediate Next Tick (1-2 Ticks)',
-      signalCode: `DP_ENTRY_${fallbackEntry}_TOUCH_NEXT_${fallbackPred}`,
-      status: 'READY',
-    };
-  }, [marketsAnalysis, activeMarket]);
+  const activeAnalysis = marketsAnalysis[activeMarket.id] || EMPTY_ENTRY;
 
   // Periodic timestamp updater when auto-analyzing
   useEffect(() => {
@@ -432,6 +266,8 @@ export const EntrySection: React.FC<EntrySectionProps> = ({
   // Check if latest tick matches the entry trigger
   const latestTick = liveTicks[0];
   const isTriggerActive = latestTick && latestTick.digit === activeAnalysis.entryNumber;
+
+  if (!marketsAnalysis[activeMarket.id]) return <AnalysisStatus error={analysis.error} retry={analysis.retry} />;
 
   return (
     <div id="entry-section" className="space-y-6 animate-fadeIn pb-12">
@@ -467,7 +303,7 @@ export const EntrySection: React.FC<EntrySectionProps> = ({
             </h1>
 
             <p className="text-xs sm:text-sm text-zinc-300 max-w-2xl mt-1.5 leading-relaxed font-medium">
-              Real-time Deriv WebSocket and D-Circles market analyzer. Accurately determines optimal <strong className="text-cyan-300 font-black">Entry Numbers (Trigger Digits)</strong> and mathematical <strong className="text-[#00ff66] font-black">Prediction Numbers (Target Match Digits)</strong> across all 10 Volatility Indices.
+              Sample D-Circles market analyzer. Accurately determines optimal <strong className="text-cyan-300 font-black">Entry Numbers (Trigger Digits)</strong> and mathematical <strong className="text-[#00ff66] font-black">Prediction Numbers (Target Match Digits)</strong> across all 10 Volatility Indices.
             </p>
           </div>
 
@@ -911,7 +747,7 @@ export const EntrySection: React.FC<EntrySectionProps> = ({
               <Hash className="w-3.5 h-3.5 text-cyan-400" />
               LIVE TICK END-DIGIT STREAM (NEWEST ON LEFT):
             </span>
-            <span className="text-cyan-400 font-bold">● WEBSOCKET ACTIVE</span>
+            <span className="text-cyan-400 font-bold">● SAMPLE STREAM</span>
           </div>
 
           <div className="flex items-center gap-1.5 overflow-x-auto py-1">
