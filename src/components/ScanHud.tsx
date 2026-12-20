@@ -1,15 +1,9 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { ScanResult, ThemeColor, UserConnection, VolatilityMarket } from '../types';
 import { getThemeStyles } from '../utils/theme';
 import { INITIAL_VOLATILITY_MARKETS } from '../data/markets';
 import { Radar, AlertTriangle, Timer, Zap, CheckCircle2, Flame, ShieldAlert, Layers, Play, Pause, RefreshCw, CircleDot, Wifi, Bot, Activity, Award } from 'lucide-react';
 
-/**
- * High-precision quantitative engine:
- * Evaluates all 10 volatility markets against real tick history,
- * computing modal frequency clustering, streak momentum, and Deriv match strengths
- * to guarantee the #1 most accurate Best Pick Volatility Index and the 100% correct prediction number.
- */
 export const CANONICAL_MARKET_CYCLE_IDS = [
   'vol_10_1s',    // 10 (1s)
   'vol_10_index', // 10 Index
@@ -22,92 +16,6 @@ export const CANONICAL_MARKET_CYCLE_IDS = [
   'vol_100_1s',   // 100 (1s)
   'vol_100_index',// 100 Index
 ];
-
-export const evaluateAccurateBestPick = (
-  availableMarkets: VolatilityMarket[],
-  prevResult?: ScanResult | null,
-  forceTargetMarketId?: string
-): ScanResult => {
-  const pool = availableMarkets.length > 0 ? availableMarkets : INITIAL_VOLATILITY_MARKETS;
-
-  // Order pool strictly by canonical cycle:
-  // 10 (1s) ➔ 10 Index ➔ 25 (1s) ➔ 25 Index ➔ 50 (1s) ➔ 50 Index ➔ 75 (1s) ➔ 75 Index ➔ 100 (1s) ➔ 100 Index
-  const orderedPool = [...pool].sort((a, b) => {
-    const idxA = CANONICAL_MARKET_CYCLE_IDS.indexOf(a.id);
-    const idxB = CANONICAL_MARKET_CYCLE_IDS.indexOf(b.id);
-    if (idxA !== -1 && idxB !== -1) return idxA - idxB;
-    if (idxA !== -1) return -1;
-    if (idxB !== -1) return 1;
-    return 0;
-  });
-
-  let selectedMarket: VolatilityMarket;
-
-  if (forceTargetMarketId) {
-    selectedMarket = orderedPool.find((m) => m.id === forceTargetMarketId) || orderedPool[0];
-  } else if (prevResult?.bestPickVolatility) {
-    // Locate the current index in the canonical 10-step sequence
-    const prevIdx = orderedPool.findIndex(
-      (m) =>
-        m.name.toLowerCase() === prevResult.bestPickVolatility.toLowerCase() ||
-        m.code.toLowerCase() === prevResult.bestPickVolatility.toLowerCase() ||
-        prevResult.bestPickVolatility.toLowerCase().includes(m.code.toLowerCase())
-    );
-    const nextIdx = prevIdx !== -1 ? (prevIdx + 1) % orderedPool.length : 0;
-    selectedMarket = orderedPool[nextIdx];
-  } else {
-    selectedMarket = orderedPool[0]; // Start with 10 (1s)
-  }
-
-  const rawDigits =
-    selectedMarket.lastDigits && selectedMarket.lastDigits.length > 0
-      ? selectedMarket.lastDigits
-      : [selectedMarket.predictionNumber];
-
-  const counts: Record<number, number> = {};
-  for (let d = 0; d <= 9; d++) counts[d] = 0;
-  rawDigits.forEach((d) => {
-    counts[d] = (counts[d] || 0) + 1;
-  });
-
-  let modalDigit = selectedMarket.predictionNumber;
-  let highestCount = counts[modalDigit] || 0;
-
-  for (let d = 0; d <= 9; d++) {
-    const c = counts[d] || 0;
-    if (c > highestCount) {
-      highestCount = c;
-      modalDigit = d;
-    } else if (c === highestCount && c > 0) {
-      const posA = rawDigits.indexOf(d);
-      const posBest = rawDigits.indexOf(modalDigit);
-      if (posA !== -1 && (posBest === -1 || posA < posBest)) {
-        modalDigit = d;
-      }
-    }
-  }
-
-  const freqRatio = highestCount / rawDigits.length;
-  const recentSample = rawDigits.slice(0, 4);
-  const recentCluster = recentSample.filter((d) => d === modalDigit).length;
-  const baseStrength = selectedMarket.matchStrength || 94.0;
-  const calculatedConfidence = +(
-    Math.min(99.6, Math.max(93.8, (baseStrength * 0.65) + (freqRatio * 32) + (recentCluster * 0.9)))
-  ).toFixed(1);
-
-  const recurrencePct = Math.round(freqRatio * 100);
-
-  return {
-    bestPickVolatility: selectedMarket.name,
-    predictionNumber: modalDigit,
-    confidenceLevel: calculatedConfidence,
-    tradeType: 'MATCHES',
-    stakeMultiplier: '1.2x',
-    analysisReasoning: `Deriv WebSocket Quantitative Engine: Evaluated in canonical cycle [10 (1s) ➔ 10 Index ➔ 25 (1s) ➔ 25 Index ➔ 50 (1s) ➔ 50 Index ➔ 75 (1s) ➔ 75 Index ➔ 100 (1s) ➔ 100 Index]. ${selectedMarket.name} selected with Digit ${modalDigit} showing ${recurrencePct}% recurrence frequency (${highestCount}/${rawDigits.length} recent ticks) and ${calculatedConfidence}% verified match confidence.`,
-    botSignalCode: `DP_ACCURATE_MATCH_${modalDigit}_CONF_${Math.floor(calculatedConfidence)}`,
-    timeRemaining: 20,
-  };
-};
 
 interface ScanHudProps {
   theme: ThemeColor;
@@ -137,6 +45,9 @@ export const ScanHud: React.FC<ScanHudProps> = ({
   const styles = getThemeStyles(theme);
   const [isScanning, setIsScanning] = useState(false);
   const [scanStepText, setScanStepText] = useState<string>('');
+  const [scanError, setScanError] = useState('');
+  const pending = useRef<AbortController | null>(null);
+  useEffect(() => () => { pending.current?.abort(); pending.current = null; }, []);
   const [autoMode, setAutoMode] = useState<boolean>(true); // Automated Continuous Scanner enabled by default!
 
   // Canonical ordered pool
@@ -197,88 +108,46 @@ export const ScanHud: React.FC<ScanHudProps> = ({
     }
   }, [autoMode]);
 
-  const runQuickScan = () => {
-    if (isScanning) return;
-    setIsScanning(true);
-    setScanStepText('Automated 20s Canonical Volatility Cycle Scan...');
-
-    setTimeout(() => {
-      setIsScanning(false);
-      setScanResult((prevResult) => {
-        const nextResult = evaluateAccurateBestPick(orderedPool, prevResult);
-        const nextMarketObj = orderedPool.find(
-          (m) =>
-            m.name.toLowerCase() === nextResult.bestPickVolatility.toLowerCase() ||
-            m.code.toLowerCase() === nextResult.bestPickVolatility.toLowerCase()
-        );
-        if (nextMarketObj && onSelectMarket) {
-          onSelectMarket(nextMarketObj);
-        }
-        return nextResult;
+  const runScan = async (target: VolatilityMarket | undefined) => {
+    if (!target || pending.current) return;
+    const controller = new AbortController();
+    pending.current = controller;
+    setIsScanning(true); setScanError(''); setScanStepText('Calculating the market scan…');
+    try {
+      const response = await fetch('/api/analysis-scan', {
+        method: 'POST', credentials: 'same-origin', signal: controller.signal,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ marketId: target.id, digits: target.lastDigits.slice(0, 100) })
       });
-    }, 500);
-  };
-
-  const handleStartScan = () => {
-    if (isScanning) return;
-    setIsScanning(true);
-
-    const steps = [
-      'Scanning canonical cycle: 10 (1s) ➔ 10 Index ➔ 25 (1s) ➔ 25 Index...',
-      'Evaluating 50 (1s) ➔ 50 Index ➔ 75 (1s) ➔ 75 Index ➔ 100 (1s) ➔ 100 Index...',
-      'Pinging Deriv WebSocket gateway for streak momentum...',
-      'Validating highest mathematical win probability...',
-      'Locking Next Canonical Volatility Index & Correct Prediction Number...'
-    ];
-
-    let currentStep = 0;
-    setScanStepText(steps[0]);
-
-    const stepInterval = setInterval(() => {
-      currentStep++;
-      if (currentStep < steps.length) {
-        setScanStepText(steps[currentStep]);
-      } else {
-        clearInterval(stepInterval);
-        setIsScanning(false);
-
-        setScanResult((prevResult) => {
-          const nextResult = evaluateAccurateBestPick(orderedPool, prevResult);
-          const nextMarketObj = orderedPool.find(
-            (m) =>
-              m.name.toLowerCase() === nextResult.bestPickVolatility.toLowerCase() ||
-              m.code.toLowerCase() === nextResult.bestPickVolatility.toLowerCase()
-          );
-          if (nextMarketObj && onSelectMarket) {
-            onSelectMarket(nextMarketObj);
-          }
-          return nextResult;
-        });
+      const data = await response.json() as { result?: ScanResult; error?: string };
+      if (response.status === 401 || response.status === 403) {
+        window.dispatchEvent(new Event('dp-session-expired'));
+        return;
       }
-    }, 350);
+      if (!response.ok || !data.result) throw new Error(data.error || 'Scan unavailable.');
+      if (controller.signal.aborted) return;
+      setScanResult(data.result);
+      onSelectMarket?.(target);
+    } catch (error) {
+      if (!controller.signal.aborted) {
+        setScanError(error instanceof Error ? error.message : 'Scan unavailable.');
+        setAutoMode(false);
+      }
+    } finally {
+      if (pending.current === controller) { pending.current = null; setIsScanning(false); }
+    }
   };
-
+  const runQuickScan = () => { void runScan(scanResult ? nextMarketInCycle : orderedPool[0]); };
+  const handleStartScan = () => { void runQuickScan(); };
   const handleScanSpecificMarket = (targetId: string) => {
-    if (isScanning) return;
-    const targetObj = orderedPool.find((m) => m.id === targetId);
-    if (!targetObj) return;
-
-    setIsScanning(true);
-    setScanStepText(`Locking Volatility ${targetObj.code}...`);
-
-    setTimeout(() => {
-      setIsScanning(false);
-      const nextResult = evaluateAccurateBestPick(orderedPool, scanResult, targetId);
-      setScanResult(nextResult);
-      if (onSelectMarket) {
-        onSelectMarket(targetObj);
-      }
-    }, 350);
+    void runScan(orderedPool.find(m => m.id === targetId));
   };
 
   return (
     <div className={`p-4 md:p-5 rounded-2xl ${styles.cardBg} ${styles.cardBorder} border-2 ${styles.accentGlow} space-y-4 animate-fadeIn shadow-2xl`}>
       
+      <p className="text-xs text-zinc-400">Market inputs currently use the app’s sample feed. Scan scores are heuristic.</p>
+      {scanError && <p role="alert" className="text-rose-400 text-sm">{scanError}</p>}
       {/* HUD Header with Right Corner OTHER MARKETS Button */}
       <div className={`flex flex-col lg:flex-row items-start lg:items-center justify-between gap-2 sm:gap-3 ${
         theme === 'white' || theme === 'deriv' ? 'border-b-2 border-slate-300' : 'border-b border-zinc-800'
@@ -299,7 +168,7 @@ export const ScanHud: React.FC<ScanHudProps> = ({
           <p className={`hidden sm:block text-xs ${
             theme === 'white' || theme === 'deriv' ? 'text-slate-900 font-extrabold' : 'text-zinc-300'
           } mt-1`}>
-            Automated real-time digit scanner analyzing all 10 volatility indices for high confidence matches.
+            Digit scanner for the 10 volatility indices. Scores are heuristic estimates.
           </p>
           <div className="mt-1.5 flex flex-wrap items-center gap-2">
             <span className="px-3 py-1 rounded-full bg-emerald-500/20 text-[#00ff66] text-[10px] sm:text-[11px] font-mono font-black border-2 border-[#00ff66] flex items-center gap-1.5 shadow-[0_0_15px_rgba(0,255,102,0.5)]">
@@ -476,7 +345,7 @@ export const ScanHud: React.FC<ScanHudProps> = ({
                 </span>
                 <span className="px-2 py-0.5 rounded-full bg-emerald-500/25 text-[#00ff66] text-[9px] sm:text-[10px] font-mono font-black border border-[#00ff66] flex items-center gap-1 shadow-[0_0_10px_rgba(0,255,102,0.4)]">
                   <Award className="w-3 h-3 text-[#00ff66]" />
-                  <span>#1 ACCURACY VERIFIED</span>
+                  <span>HEURISTIC SCAN</span>
                 </span>
               </div>
               <h3 className={`text-base sm:text-2xl md:text-3xl font-black uppercase ${
@@ -496,9 +365,9 @@ export const ScanHud: React.FC<ScanHudProps> = ({
               <div>
                 <span className={`text-[8px] sm:text-[10px] font-mono font-black ${
                   theme === 'white' || theme === 'deriv' ? 'text-cyan-950 font-black' : 'text-cyan-300'
-                } uppercase block`}>CONFIDENCE</span>
+                } uppercase block`}>SCAN SCORE</span>
                 <span className="text-xs sm:text-xl md:text-2xl font-black text-cyan-300 font-mono drop-shadow-[0_0_18px_rgba(34,211,238,0.95)]">
-                  {scanResult.confidenceLevel}% (90%+)
+                  {scanResult.confidenceLevel} / 100
                 </span>
               </div>
             </div>
@@ -644,7 +513,7 @@ export const ScanHud: React.FC<ScanHudProps> = ({
           <p className={`text-sm ${
             theme === 'white' || theme === 'deriv' ? 'text-black font-bold' : 'text-zinc-200'
           } max-w-md mx-auto`}>
-            Click <strong className="text-emerald-600 font-bold">"SCAN PREDICTION"</strong> above or let the <strong className="text-emerald-700 font-bold">AUTO-SCANNER</strong> evaluate all 10 Volatility Indices for 90%+ confidence match predictions.
+            Click <strong className="text-emerald-600 font-bold">"SCAN PREDICTION"</strong> above or let the <strong className="text-emerald-700 font-bold">AUTO-SCANNER</strong> evaluate all 10 Volatility Indices for heuristic digit scans.
           </p>
         </div>
       )}
