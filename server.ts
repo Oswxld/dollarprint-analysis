@@ -3,6 +3,7 @@ import path from "path";
 import { createServer as createViteServer } from "vite";
 import { GoogleGenAI } from "@google/genai";
 import dotenv from "dotenv";
+import { analysisScanHandler } from "./src/server/analysisScan";
 import { masterAdminHandler } from "./src/server/masterAdmin";
 import { dashboardHandler } from "./src/server/providerDashboard";
 import { providerAuthHandler } from "./src/server/providerAuth";
@@ -16,6 +17,7 @@ async function startServer() {
   const PORT = 3000;
 
   app.use(express.json());
+  app.all("/api/analysis-scan", (req, res) => { void analysisScanHandler(req, res); });
   app.all("/api/master-admin", (req, res) => { void masterAdminHandler(req, res); });
   app.all("/api/provider-dashboard", (req, res) => { void dashboardHandler(req, res); });
   app.all("/api/provider-auth", (req, res) => { void providerAuthHandler(req, res); });
