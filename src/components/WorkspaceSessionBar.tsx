@@ -32,6 +32,7 @@ export function WorkspaceSessionBar({ onExpired, onSignOut }: {
     finally { setBusy(false); }
   }
   return <div className="max-w-7xl mx-auto px-4 lg:px-8 pt-3 flex items-center justify-end gap-3">
+    <a href="/?provider-dashboard=1" className="rounded-xl border border-zinc-600 px-4 py-2 text-sm text-zinc-200">Provider dashboard</a>
     {error && <span role="alert" className="text-sm text-red-300">{error}</span>}
     <button type="button" disabled={busy} onClick={signOut} className="rounded-xl border border-zinc-600 px-4 py-2 text-sm text-zinc-200">
       {busy ? 'Signing out…' : 'Sign out of client account'}
