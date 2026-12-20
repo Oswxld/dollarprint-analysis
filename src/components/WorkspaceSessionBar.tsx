@@ -22,9 +22,11 @@ export function WorkspaceSessionBar({ onExpired, onSignOut }: {
       } finally { checking = false; }
     };
     void check();
-    const timer = window.setInterval(check, 60000);
+    const timer = window.setInterval(check, 15000);
     window.addEventListener('focus', check);
-    return () => { live = false; window.clearInterval(timer); window.removeEventListener('focus', check); };
+    const onVisible = () => { if (document.visibilityState === 'visible') void check(); };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => { live = false; window.clearInterval(timer); window.removeEventListener('focus', check); document.removeEventListener('visibilitychange', onVisible); };
   }, []);
   async function signOut() {
     setBusy(true); setError('');
