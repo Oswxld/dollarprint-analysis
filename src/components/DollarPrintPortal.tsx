@@ -1,9 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, Check, Copy, Eye, EyeOff, Fingerprint, Layers3, MessageCircle, Wallet, Smartphone, ShieldCheck, ChartNoAxesCombined } from 'lucide-react';
 import './dollarprint-portal.css';
+import { ProviderDashboard } from './ProviderDashboard';
 import { browserDeviceId, clientRequest } from '../lib/clientSession';
 
-type Screen = 'provider' | 'payment' | 'client';
+type Screen = 'provider' | 'payment' | 'client' | 'dashboard';
 type PublicConfig = {
   providerName: string;
   contactNumber: string;
@@ -83,6 +84,11 @@ export function DollarPrintPortal({ onAuthenticated }: { onAuthenticated: () => 
     restoreProvider().then(async data => {
       if (!mounted || !data.provider) return;
       setProvider(data.provider);
+      if (new URLSearchParams(window.location.search).get('provider-dashboard') === '1') {
+        window.history.replaceState({}, '', window.location.pathname);
+        setScreen('dashboard');
+        return;
+      }
       setScreen('client');
       try {
         const session = await clientRequest('check');
@@ -130,8 +136,10 @@ export function DollarPrintPortal({ onAuthenticated }: { onAuthenticated: () => 
       navigate('provider');
     } catch {
       setNotice('Could not sign out. Please try again.');
+      throw new Error('Sign-out failed.');
     } finally { setBusy(false); }
   }
+  if (screen === 'dashboard') return <ProviderDashboard onBack={() => navigate('client')} onSignOut={signOut} />;
   const paymentMethods = [
     { name: 'M-PESA', value: paymentOptions?.mpesaNumber || '', detail: 'Mobile money', icon: <Smartphone size={23} />, color: 'mpesa' },
     { name: 'Airtel Money', value: paymentOptions?.airtelNumber || '', detail: 'Mobile money', icon: <MessageCircle size={23} />, color: 'airtel' },
@@ -168,7 +176,7 @@ export function DollarPrintPortal({ onAuthenticated }: { onAuthenticated: () => 
           </section>
           </>}
         </> : <>
-          {screen === 'client' && <button className="dp-back" type="button" disabled={busy} onClick={signOut}><ArrowLeft size={17} /> Sign out of provider</button>}
+          {screen === 'client' && <button className="dp-back" type="button" disabled={busy} onClick={() => { void signOut().catch(() => {}); }}><ArrowLeft size={17} /> Sign out of provider</button>}
           <div className="dp-heading">
             <span className="dp-heading-icon">{screen === 'provider' ? <ShieldCheck size={25} /> : <Fingerprint size={25} />}</span>
             <h1>{screen === 'provider' ? 'Provider login' : 'Client account'}</h1>
@@ -186,7 +194,7 @@ export function DollarPrintPortal({ onAuthenticated }: { onAuthenticated: () => 
             {notice && <p className="dp-notice" role="status">{notice}</p>}
           </form>
           {screen === 'provider' && <div className="dp-pay-link"><span>Haven’t paid yet?</span><button type="button" onClick={() => navigate('payment')}>Proceed to payment <ArrowRight size={16} /></button></div>}
-          {screen === 'client' && <p className="dp-preview">One active session per client account.</p>}
+          {screen === 'client' && <><p className="dp-preview">One active session per client account.</p><div className="dp-pay-link"><button type="button" onClick={() => navigate('dashboard')}>Provider dashboard <ArrowRight size={16} /></button></div></>}
         </>}
       </div>
       <footer className="dp-footer">DollarPrint Analysis · {config.providerName}</footer>
