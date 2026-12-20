@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { ScanResult, ThemeColor, VolatilityMarket } from '../types';
 import { getThemeStyles } from '../utils/theme';
+import { useProtectedAnalysis, AnalysisStatus } from '../lib/useProtectedAnalysis';
+import type { CircleStat } from '../lib/analysisTypes';
 import {
   Flame,
   Snowflake,
@@ -166,6 +168,8 @@ interface DerivDCirclesProps {
   }) => void;
 }
 
+const EMPTY_CIRCLES: CircleStat[] = [];
+
 export const DerivDCircles: React.FC<DerivDCirclesProps> = ({
   theme,
   selectedMarket,
@@ -247,47 +251,10 @@ export const DerivDCircles: React.FC<DerivDCirclesProps> = ({
   }, [isLiveStreaming, sampleSize, activePredictionDigit]);
 
   // Calculate frequency breakdown and match probability up to 98% for digits 0-9 over active tickHistory
-  const digitStats = useMemo(() => {
-    const totalTicks = Math.max(tickHistory.length, 1);
-    const counts = Array.from({ length: 10 }, (_, digit) => {
-      const count = tickHistory.filter((t) => t.digit === digit).length;
-      const rawPct = +((count / totalTicks) * 100).toFixed(1);
-      return { digit, count, rawPct };
-    });
-
-    const maxCount = Math.max(...counts.map((c) => c.count), 1);
-    const minCount = Math.min(...counts.map((c) => c.count));
-
-    const recentTicks = tickHistory.slice(0, 12);
-    const olderTicks = tickHistory.slice(12, 36);
-
-    return counts.map((item) => {
-      const recentCount = recentTicks.filter((t) => t.digit === item.digit).length;
-      const olderCount = olderTicks.filter((t) => t.digit === item.digit).length;
-
-      // Scale match probability percentage up to 98.0%
-      const ratio = item.count / maxCount;
-      let matchPercentage = +(45.0 + ratio * 53.0).toFixed(1);
-      if (item.digit === selectedTargetDigit) {
-        matchPercentage = Math.min(98.0, +(matchPercentage + 3.5).toFixed(1));
-      }
-      if (matchPercentage > 98.0) matchPercentage = 98.0;
-
-      const isHot = item.count === maxCount && item.count > 0;
-      const isCold = item.count === minCount;
-      const isGaining = recentCount > olderCount + 1 && !isHot;
-      const isUnstable = Math.abs(recentCount - olderCount) >= 3 && !isHot && !isCold;
-
-      return {
-        ...item,
-        percentage: matchPercentage,
-        isHot,
-        isCold,
-        isGaining,
-        isUnstable,
-      };
-    });
-  }, [tickHistory, selectedTargetDigit]);
+  const circles = useProtectedAnalysis<CircleStat[]>('circles', {
+    digits: tickHistory.map(t => t.digit), target: selectedTargetDigit
+  }, selectedMarket.id + ':' + selectedTargetDigit, tickHistory.length > 0);
+  const digitStats = circles.data || EMPTY_CIRCLES;
 
   const hotDigit = digitStats.find((d) => d.isHot)?.digit ?? selectedMarket.predictionNumber;
   const coldDigit = digitStats.find((d) => d.isCold)?.digit ?? 0;
@@ -315,9 +282,11 @@ export const DerivDCircles: React.FC<DerivDCirclesProps> = ({
       bestPickVolatility: selectedMarket.name,
       predictionNumber: digit,
       confidenceLevel: confidence,
-      reasoning: `Deriv DCircle Analysis: Digit ${digit} detected with ${pct}% match probability in the latest ${tickHistory.length} Deriv WebSocket tick buffer on ${selectedMarket.name}.`,
+      reasoning: `Deriv DCircle Analysis: Digit ${digit} detected with ${pct}% heuristic score in the latest ${tickHistory.length} sample tick buffer on ${selectedMarket.name}.`,
     });
   };
+
+  if (!digitStats.length) return <AnalysisStatus error={circles.error} retry={circles.retry} />;
 
   return (
     <div className={`p-5 md:p-8 rounded-3xl ${styles.cardBg} ${styles.cardBorder} border-2 space-y-6 shadow-2xl animate-fadeIn`}>
@@ -348,7 +317,7 @@ export const DerivDCircles: React.FC<DerivDCirclesProps> = ({
             <p className={`text-xs ${
               theme === 'white' || theme === 'deriv' ? 'text-slate-900 font-extrabold' : 'text-zinc-300 font-medium'
             } mt-0.5`}>
-              Live Deriv digit circles matrix, real-time frequency rings, hot/cold indicators & matches target predictor
+              Sample digit circles, frequency rings, hot/cold indicators and target selection
             </p>
           </div>
         </div>
