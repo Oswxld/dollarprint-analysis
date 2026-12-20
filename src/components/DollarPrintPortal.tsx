@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, Check, Copy, Eye, EyeOff, Fingerprint, Layers3, MessageCircle, Wallet, Smartphone, ShieldCheck, ChartNoAxesCombined } from 'lucide-react';
 import './dollarprint-portal.css';
 import { ProviderDashboard } from './ProviderDashboard';
+import { MasterAdmin } from './MasterAdmin';
 import { browserDeviceId, clientRequest } from '../lib/clientSession';
 
 type Screen = 'provider' | 'payment' | 'client' | 'dashboard';
@@ -80,6 +81,7 @@ export function DollarPrintPortal({ onAuthenticated }: { onAuthenticated: () => 
     return () => controller.abort();
   }, [screen, paymentRetry]);
   useEffect(() => {
+    if (new URLSearchParams(window.location.search).get('master-admin') === '1') return;
     let mounted = true;
     restoreProvider().then(async data => {
       if (!mounted || !data.provider) return;
@@ -139,6 +141,7 @@ export function DollarPrintPortal({ onAuthenticated }: { onAuthenticated: () => 
       throw new Error('Sign-out failed.');
     } finally { setBusy(false); }
   }
+  if (new URLSearchParams(window.location.search).get('master-admin') === '1') return <MasterAdmin />;
   if (screen === 'dashboard') return <ProviderDashboard onBack={() => navigate('client')} onSignOut={signOut} />;
   const paymentMethods = [
     { name: 'M-PESA', value: paymentOptions?.mpesaNumber || '', detail: 'Mobile money', icon: <Smartphone size={23} />, color: 'mpesa' },
@@ -197,7 +200,7 @@ export function DollarPrintPortal({ onAuthenticated }: { onAuthenticated: () => 
           {screen === 'client' && <><p className="dp-preview">One active session per client account.</p><div className="dp-pay-link"><button type="button" onClick={() => navigate('dashboard')}>Provider dashboard <ArrowRight size={16} /></button></div></>}
         </>}
       </div>
-      <footer className="dp-footer">DollarPrint Analysis · {config.providerName}</footer>
+      <footer className="dp-footer">DollarPrint Analysis · {config.providerName} · <a href="/?master-admin=1">Master Admin</a></footer>
     </section>
   </div>;
 }
