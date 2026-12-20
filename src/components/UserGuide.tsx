@@ -76,7 +76,7 @@ export const UserGuide: React.FC<UserGuideProps> = ({ theme }) => {
         <div className={`${
           theme === 'white' || theme === 'deriv' ? 'text-black font-bold' : 'text-zinc-200'
         } space-y-1.5 text-xs`}>
-          <div><span className="text-emerald-600 font-bold">[INFO]</span> Initializing Dollarprint Analyzer v4.2...</div>
+          <div><span className="text-emerald-600 font-bold">[INFO]</span> Initializing DollarPrint Analysis...</div>
           <div><span className="text-emerald-600 font-bold">[INFO]</span> Authenticating User Session | Code: <strong className={styles.textPrimary}>000000</strong></div>
           <div><span className="text-emerald-600 font-bold">[INFO]</span> WebSocket Handshake: wss://www.deriv.com</div>
           <div><span className="text-cyan-600 font-bold">[SCAN]</span> Scanning 11 Volatility Indices (10 1s, 10 Index, 25 1s, 25 Index, 30 1s, 50 1s, 50 Index, 70 1s, 70 Index, 100 1s, 100 Index)</div>
