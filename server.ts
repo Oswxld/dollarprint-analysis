@@ -5,6 +5,7 @@ import { GoogleGenAI } from "@google/genai";
 import dotenv from "dotenv";
 import { providerAuthHandler } from "./src/server/providerAuth";
 import { paymentOptionsHandler } from "./src/server/paymentOptions";
+import { clientAuthAction, clientAuthHandler } from "./src/server/clientAuth";
 
 dotenv.config();
 
@@ -15,6 +16,7 @@ async function startServer() {
   app.use(express.json());
   app.all("/api/provider-auth", (req, res) => { void providerAuthHandler(req, res); });
   app.all("/api/payment-options", (req, res) => { paymentOptionsHandler(req, res); });
+  app.all("/api/client-auth", (req, res) => { void clientAuthHandler(req, res); });
 
   // Initialize Gemini AI Client
   const getAiClient = () => {
@@ -32,6 +34,15 @@ async function startServer() {
 
   // API Endpoint: AI Signal Engine for Matches Analysis
   app.post("/api/ai-signal", async (req, res) => {
+    const access = await clientAuthAction({
+      method: req.method, origin: req.headers.origin, host: req.headers.host, cookie: req.headers.cookie,
+      body: { action: 'check' }, secure: process.env.NODE_ENV === 'production' || process.env.VERCEL === '1'
+    }, {
+      url: process.env.PUBLIC_SUPABASE_URL || '', anonKey: process.env.PUBLIC_SUPABASE_ANON_KEY || '',
+      serviceKey: process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY || ''
+    });
+    if (access.cookies?.length) res.setHeader('Set-Cookie', access.cookies);
+    if (access.status !== 200) { res.status(access.status).json({ error: 'Client access required.' }); return; }
     try {
       const { market, ticks, recentDigits, tokenProvided, sixCode } = req.body;
       const ai = getAiClient();
