@@ -1,4 +1,4 @@
-import { VolatilityMarket } from '../types';
+import type { VolatilityMarket } from '../types';
 
 export const INITIAL_VOLATILITY_MARKETS: VolatilityMarket[] = [
   {
