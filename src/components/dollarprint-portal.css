@@ -68,3 +68,7 @@
   .dp-copy, .dp-password button { min-height:44px; }
 }
 @media(prefers-reduced-motion:reduce) { .dp-shell * { scroll-behavior:auto!important; transition:none!important; animation:none!important; } }
+
+.dp-value-row { flex-wrap:wrap; }
+.dp-copy-error { flex-basis:100%; color:#ffc1c7; font-size:12px; line-height:1.4; }
+.dp-network-note { color:var(--muted); font-size:13px; line-height:1.5; margin:12px 0 0; }
