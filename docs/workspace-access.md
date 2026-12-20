@@ -1,9 +1,19 @@
 # Workspace access
 
-Successful client sign-in opens the Matches Analysis workspace. The workspace checks the client session on entry, every 15 seconds, and when the tab returns to focus. The analysis scan endpoint independently checks the active session on every request.
+Client sign-in opens Matches Analysis. The workspace checks the client session on entry, every 15 seconds, and on focus. Analysis endpoints independently validate the active session on each request.
 
-The scan calculation runs on the server. Its digit samples currently come from the app's sample market data. The displayed score is a heuristic and does not predict the probability of a winning trade.
+The Matches scan, entry analysis, market scoring and D-Circles scoring run on the server. Browser screens refresh protected calculations every five seconds. Sample market data remains in use. Scores are heuristic and do not predict winning trades.
 
-Other workspace components still contain browser-side calculations and sample data. Browser-delivered code can be inspected, and a public repository exposes source. Protecting the entire product requires moving remaining proprietary calculations to authenticated server endpoints and using a private repository. A live market feed remains a separate integration.
+Direct access to subscription, session, payment and commission records is restricted to the server service role. Provider authentication can read only basic provider identity columns through RLS. The provider dashboard additionally requires its private admin key. Master Admin uses the Dwellio account allowlist.
 
-Required server configuration is the existing Dwellio URL, public key and server-only service key. No new environment variable is required for the scan endpoint.
+## Vercel configuration
+
+Set `PUBLIC_SUPABASE_URL`, `PUBLIC_SUPABASE_ANON_KEY`, and a server-only `SUPABASE_SECRET_KEY` or `SUPABASE_SERVICE_ROLE_KEY`. Set `ANALYSIS_TOOL_PROVIDER_ADMIN_SECRET` to a private random key of at least 32 characters. Configure `PROVIDER_NAME`, `PROVIDER_CONTACT_NUMBER`, `MPESA_NUMBER`, `AIRTEL_NUMBER` and `BINANCE_USDT_TRC20_ADDRESS` for the provider's payment page.
+
+The current deployment is configured per provider. Payment verification and commission receipts are manual records. No payment is automatically transferred.
+
+The repository currently has public visibility. Server execution prevents ordinary API access without a valid session, but public source exposes the calculation code. Use a private repository if source confidentiality is required.
+
+## Verification
+
+TypeScript and the production build pass. Automated tests cover authorization, calculations and the master-to-client flow using a Supabase HTTP double. Dwellio subscription, session reset, suspension and commission operations were also checked in a rolled-back SQL transaction. Real sign-in and payment transfers require configured accounts and payment details.
