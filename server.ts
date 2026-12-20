@@ -3,6 +3,7 @@ import path from "path";
 import { createServer as createViteServer } from "vite";
 import { GoogleGenAI } from "@google/genai";
 import dotenv from "dotenv";
+import { dashboardHandler } from "./src/server/providerDashboard";
 import { providerAuthHandler } from "./src/server/providerAuth";
 import { paymentOptionsHandler } from "./src/server/paymentOptions";
 import { clientAuthAction, clientAuthHandler } from "./src/server/clientAuth";
@@ -14,6 +15,7 @@ async function startServer() {
   const PORT = 3000;
 
   app.use(express.json());
+  app.all("/api/provider-dashboard", (req, res) => { void dashboardHandler(req, res); });
   app.all("/api/provider-auth", (req, res) => { void providerAuthHandler(req, res); });
   app.all("/api/payment-options", (req, res) => { paymentOptionsHandler(req, res); });
   app.all("/api/client-auth", (req, res) => { void clientAuthHandler(req, res); });
