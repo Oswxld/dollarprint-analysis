@@ -25,7 +25,7 @@ const cookies = result => (result.cookies || []).map(c => c.split(';')[0]).join(
 // An in-memory Supabase HTTP double. The SQL transaction is also tested separately in Dwellio.
 function database() {
   let subscription = null, session = null, rate = 0, payment = null;
-  const users = { master: ids.master, owner: ids.owner, client: ids.client };
+  const users = { master: ids.master, owner: ids.owner };
   const provider = { id: ids.provider, name: 'Mash Traders', slug: 'mashtraders', owner_user_id: ids.owner, active: true };
   async function request(raw, init = {}) {
     const url = new URL(raw), path = url.pathname, method = init.method || 'GET';
@@ -40,7 +40,6 @@ function database() {
       return users[who] ? Response.json({ id: users[who] }) : new Response(null, { status: 401 });
     }
     if (path === '/auth/v1/logout') return Response.json({});
-    if (path === '/auth/v1/admin/users/' + ids.client) return Response.json({ id: ids.client, email: 'client@example.com' });
     if (path.endsWith('/analysis_tool_admins')) return Response.json(url.searchParams.get('user_id') === 'eq.' + ids.master ? [{ user_id: ids.master }] : []);
     if (path.endsWith('/analysis_tool_providers')) {
       if (method === 'PATCH') { rate = body.commission_bps; return Response.json([{ id: ids.provider }]); }
@@ -53,19 +52,22 @@ function database() {
     if (path.includes('/rpc/')) {
       const fn = path.split('/').pop();
       if (fn === 'analysis_tool_find_auth_user') return Response.json(ids.client);
-      if (fn === 'analysis_tool_activate_client') {
-        subscription = { id: ids.sub, user_id: ids.client, provider_id: ids.provider, client_username: body.p_username,
+      if (fn === 'analysis_tool_activate_subaccount') {
+        subscription = { id: ids.sub, provider_id: ids.provider, client_username: body.p_username, passwordHash: body.p_password_hash,
           status: 'active', starts_at: body.p_start, expires_at: body.p_expiry };
         payment = { id: ids.payment, subscription_id: ids.sub, provider_id: ids.provider, status: 'verified', amount: body.p_amount, currency: body.p_currency };
         assert.equal(rate, 1250);
         return Response.json(ids.sub);
       }
-      if (fn === 'analysis_tool_claim_session') {
+      if (fn === 'analysis_tool_begin_subaccount_login') return Response.json(subscription?.client_username === body.p_username && body.p_provider_id === ids.provider && subscription.status === 'active' ? { subscriptionId: ids.sub, passwordHash: subscription.passwordHash } : null);
+      if (fn === 'analysis_tool_claim_subaccount_session') {
+        assert.equal(body.p_provider_id, ids.provider);
+        assert.equal(body.p_password_hash, subscription.passwordHash);
         session = body.p_token_hash; return Response.json('claimed');
       }
       if (fn === 'analysis_tool_validate_session') {
         return Response.json(session && session === body.p_token_hash && body.p_provider_id === ids.provider && subscription?.status === 'active'
-          ? { sessionId: 'session', subscriptionId: ids.sub, userId: ids.client } : null);
+          ? { sessionId: 'session', subscriptionId: ids.sub, userId: ids.sub } : null);
       }
       if (fn === 'analysis_tool_manage_client') {
         if (body.p_provider_id !== ids.provider || body.p_subscription_id !== ids.sub) return Response.json(false);
@@ -90,7 +92,7 @@ test('master → provider → client → protected analysis → reset', async ()
   const unlock = await dashboardAction({ ...base, cookie: providerCookie, body: { action: 'unlock', secret: config.adminSecret } }, config, request);
   const dashboardCookie = providerCookie + '; ' + cookies(unlock);
   const activation = await dashboardAction({ ...base, cookie: dashboardCookie, body: {
-    action: 'activate', email: 'client@example.com', username: 'client123', start: '2020-01-01', expiry: '2099-01-01',
+    action: 'activate', password: 'test-password', username: 'client123', start: '2020-01-01', expiry: '2099-01-01',
     method: 'mpesa', reference: 'TEST-123', amount: 100, currency: 'KES', verified: true
   } }, config, request);
   assert.equal(activation.status, 200);

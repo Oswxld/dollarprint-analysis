@@ -41,11 +41,17 @@ test('snapshot scopes every record query to the provider', async () => {
 test('activation requires verified payment and uses the authenticated provider', async () => {
   const m = mock();
   const access = await unlocked(m);
-  const body = { action: 'activate', email: 'client@example.com', username: 'client123', start: '2026-01-01', expiry: '2099-01-01', method: 'mpesa', reference: 'ABC123', amount: 2500, currency: 'KES', verified: true, providerId: user };
+  const body = { action: 'activate', username: 'client123', password: 'client-password', start: '2026-01-01', expiry: '2099-01-01', method: 'mpesa', reference: 'ABC123', amount: 2500, currency: 'KES', verified: true, providerId: user };
   assert.equal((await dashboardAction({ ...access, body: { ...body, verified: false } }, config, m.request)).status, 400);
   assert.equal((await dashboardAction({ ...access, body }, config, m.request)).status, 200);
-  const call = m.calls.find(([u]) => u.includes('/rpc/analysis_tool_activate_client'));
-  assert.equal(JSON.parse(call[1].body).p_provider_id, id);
+  const call = m.calls.find(([u]) => u.includes('/rpc/analysis_tool_activate_subaccount'));
+  const params = JSON.parse(call[1].body);
+  assert.equal(params.p_provider_id, id);
+  assert.match(params.p_password_hash, /^scrypt\$/);
+  assert.equal(params.p_user_id, undefined);
+  assert.equal(params.p_email, undefined);
+  assert.equal(call[1].body.includes('client-password'), false);
+  assert.equal(m.calls.some(([u]) => u.includes('analysis_tool_find_auth_user')), false);
 });
 test('management and payment validation', async () => {
   const m = mock();

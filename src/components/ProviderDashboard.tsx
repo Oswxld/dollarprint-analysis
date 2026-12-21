@@ -83,7 +83,7 @@ export function ProviderDashboard({ onBack, onSignOut }: { onBack: () => void; o
   async function activate(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const f = new FormData(e.currentTarget);
-    await change('activate', { email: String(f.get('email')), username: String(f.get('username')), start, expiry,
+    await change('activate', { username: String(f.get('username')), password: String(f.get('password')), start, expiry,
       ...paymentFields(f), verified: f.get('verified') === 'on' }, 'dashboard');
   }
   async function record(e: React.FormEvent<HTMLFormElement>) {
@@ -148,10 +148,10 @@ export function ProviderDashboard({ onBack, onSignOut }: { onBack: () => void; o
         </>}
         {data && view === 'add' && <section className="pd-card pd-form-card">
           <button className="pd-link" onClick={() => go('dashboard')}><ArrowLeft size={16} /> Back to clients</button>
-          <h1>Add Client</h1><p>Activate an existing account with a verified payment.</p>
+          <h1>Add Client</h1><p>Create a client account with a username, password and verified payment.</p>
           <form className="pd-form" onSubmit={activate}>
-            <label>Existing account email<input name="email" type="email" required placeholder="client@example.com" /></label>
-            <label>Client username<input name="username" pattern="[a-zA-Z0-9][a-zA-Z0-9_.-]{2,39}" required placeholder="e.g. wanjiku_fx" /></label>
+            <label>Client username<input name="username" pattern="[a-zA-Z0-9][a-zA-Z0-9_.\-]{2,39}" required placeholder="e.g. wanjiku_fx" /></label>
+            <label>Client password<input name="password" type="password" minLength={8} maxLength={128} required autoComplete="new-password" placeholder="At least 8 characters" /></label>
             <label>Subscription duration<select value={duration} onChange={e => { const n = Number(e.target.value); setDuration(n); setExpiry(plusDays(start,n)); }}>
               {[30,90,180,365].map(n => <option key={n} value={n}>{n} days</option>)}</select></label>
             <div className="pd-fields"><label>Start date<input type="date" value={start} required onChange={e => { setStart(e.target.value); setExpiry(plusDays(e.target.value,duration)); }} /></label>

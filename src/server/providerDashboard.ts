@@ -2,6 +2,7 @@ import { createHmac, timingSafeEqual, randomBytes } from 'node:crypto';
 import { cookieValue, makeCookie } from './providerAuth.js';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { providerAuthAction, sameOrigin } from './providerAuth.js';
+import { hashClientPassword, validClientPassword } from './clientPassword.js';
 import { isServiceKey } from './clientAuth.js';
 import { validateSupabasePublicConfig } from '../lib/supabasePublicConfig.js';
 
@@ -109,17 +110,18 @@ export async function dashboardAction(input: Input, config: Config, request: typ
     if (!methods.includes(method) || !reference || reference.length > 120 || !/^[A-Z]{3,10}$/.test(currency) ||
         !Number.isFinite(amount) || amount <= 0 || amount > 1e12) return fail('Enter valid payment details.');
     if (data.action === 'activate') {
-      const email = typeof data.email === 'string' ? data.email.trim().toLowerCase() : '';
       const username = typeof data.username === 'string' ? data.username.trim().toLowerCase() : '';
+      const password = typeof data.password === 'string' ? data.password : '';
       const start = typeof data.start === 'string' ? Date.parse(data.start) : NaN;
       const expiry = typeof data.expiry === 'string' ? Date.parse(data.expiry) : NaN;
-      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 320 ||
-          !/^[a-z0-9][a-z0-9_.-]{2,39}$/.test(username) || !Number.isFinite(start) || !Number.isFinite(expiry) ||
-          expiry <= start || expiry <= Date.now() || data.verified !== true) return fail('Check the account, dates and payment confirmation.');
-      const userId = await rpc('analysis_tool_find_auth_user', { p_email: email });
-      if (!uuid(userId)) return fail('No confirmed existing account found for that email.');
-      await rpc('analysis_tool_activate_client', {
-        p_provider_id: provider.id, p_user_id: userId, p_username: username,
+      if (!/^[a-z0-9][a-z0-9_.-]{2,39}$/.test(username)) return fail('Use a client username of 3–40 characters, without spaces.');
+      if (!validClientPassword(password)) return fail('Client password must contain 8–128 characters.');
+      if (!Number.isFinite(start) || !Number.isFinite(expiry) || expiry <= start || expiry <= Date.now())
+        return fail('Choose valid subscription dates with a future expiry.');
+      if (data.verified !== true) return fail('Confirm the payment first.');
+      const passwordHash = await hashClientPassword(password);
+      await rpc('analysis_tool_activate_subaccount', {
+        p_provider_id: provider.id, p_username: username, p_password_hash: passwordHash,
         p_start: new Date(start).toISOString(), p_expiry: new Date(expiry).toISOString(),
         p_method: method, p_reference: reference, p_amount: amount, p_currency: currency
       });

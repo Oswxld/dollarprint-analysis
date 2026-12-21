@@ -1,6 +1,6 @@
 # Workspace access
 
-Client sign-in opens Matches Analysis. The workspace checks the client session on entry, every 15 seconds, and on focus. Analysis endpoints independently validate the active session on each request.
+Providers authenticate with Supabase Auth; their customers use provider-scoped usernames and passwords created in the dashboard. No customer email or Auth user is required. Credentials are salted scrypt hashes stored separately in a server-only table. Ten unsuccessful login attempts in ten minutes trigger a temporary block; a successful verified login clears the counter. Client sign-in opens Matches Analysis. The workspace checks the client session on entry, every 15 seconds, and on focus. Analysis endpoints independently validate the active session on each request.
 
 The Matches scan, entry analysis, market scoring and D-Circles scoring run on the server. Browser screens refresh protected calculations every five seconds. Sample market data remains in use. Scores are heuristic and do not predict winning trades.
 

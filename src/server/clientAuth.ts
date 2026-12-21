@@ -1,12 +1,12 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { providerAuthAction, sameOrigin, cookieValue, makeCookie } from './providerAuth.js';
+import { verifyClientPassword } from './clientPassword.js';
 import { validateSupabasePublicConfig } from '../lib/supabasePublicConfig.js';
 
 type Config = { url: string; anonKey: string; serviceKey: string };
 type Input = { method?: string; origin?: string; host?: string; cookie?: string; body: unknown; secure: boolean };
 type Result = { status: number; body: Record<string, unknown>; cookies?: string[] };
-type Subscription = { id: string; user_id: string; status: string; starts_at: string | null; expires_at: string | null };
 const cookieName = 'dp_client_session';
 const hash = (value: string) => createHash('sha256').update(value).digest('hex');
 
@@ -63,37 +63,17 @@ export async function clientAuthAction(input: Input, config: Config, request: ty
     const password = typeof data.password === 'string' ? data.password : '';
     const device = typeof data.deviceId === 'string' && data.deviceId.length <= 100 ? data.deviceId : '';
     const denied = () => ({ status: 401, body: { error: 'Invalid client credentials or inactive access.' }, cookies });
-    if (!/^[a-z0-9][a-z0-9_.-]{2,39}$/.test(username) || !password || password.length > 1024) return denied();
-    const query = new URLSearchParams({
-      select: 'id,user_id,status,starts_at,expires_at', provider_id: 'eq.' + provider.id,
-      client_username: 'eq.' + username, limit: '1'
-    });
-    const lookup = await call('/rest/v1/analysis_tool_subscriptions?' + query, { headers: serviceHeaders });
-    if (!lookup.ok) throw new Error('Subscription lookup failed');
-    const sub = (await lookup.json() as Subscription[])[0];
-    const now = Date.now();
-    if (!sub || sub.status !== 'active' || (sub.starts_at && Date.parse(sub.starts_at) > now) ||
-        (sub.expires_at && Date.parse(sub.expires_at) <= now)) return denied();
-    const userResponse = await call('/auth/v1/admin/users/' + encodeURIComponent(sub.user_id), { headers: serviceHeaders });
-    if (!userResponse.ok) throw new Error('Auth user lookup failed');
-    const user = await userResponse.json() as { id?: string; email?: string };
-    if (!user.email || user.id !== sub.user_id) return denied();
-    const authHeaders = { apikey: anonKey, 'Content-Type': 'application/json' };
-    const login = await call('/auth/v1/token?grant_type=password', {
-      method: 'POST', headers: authHeaders, body: JSON.stringify({ email: user.email, password })
-    });
-    if (login.status === 429) return { status: 429, body: { error: 'Too many attempts. Please try again later.' }, cookies };
-    if (!login.ok) return denied();
-    const auth = await login.json() as { access_token?: string; user?: { id?: string } };
-    if (auth.access_token) {
-      // This password check creates a separate Supabase session. Revoke only that session.
-      try { await call('/auth/v1/logout?scope=local', { method: 'POST', headers: { ...authHeaders, Authorization: 'Bearer ' + auth.access_token } }); } catch { /* No token is returned to the browser. */ }
-    }
-    if (!auth.access_token || auth.user?.id !== sub.user_id) return denied();
+    if (!/^[a-z0-9][a-z0-9_.-]{2,39}$/.test(username) || !password || password.length > 128) return denied();
+    const account = await rpc('analysis_tool_begin_subaccount_login', {
+      p_provider_id: provider.id, p_username: username
+    }) as { subscriptionId?: string; passwordHash?: string; rateLimited?: boolean } | null;
+    if (account?.rateLimited) return { status: 429, body: { error: 'Too many attempts. Please try again after 10 minutes.' }, cookies };
+    const verified = await verifyClientPassword(password, account?.passwordHash || '');
+    if (!verified || !account?.subscriptionId || !account.passwordHash) return denied();
     const newToken = randomBytes(32).toString('base64url');
-    const claim = await rpc('analysis_tool_claim_session', {
-      p_subscription_id: sub.id, p_user_id: sub.user_id, p_token_hash: hash(newToken),
-      p_device_id_hash: device ? hash(device) : null
+    const claim = await rpc('analysis_tool_claim_subaccount_session', {
+      p_provider_id: provider.id, p_subscription_id: account.subscriptionId, p_password_hash: account.passwordHash,
+      p_token_hash: hash(newToken), p_device_id_hash: device ? hash(device) : null
     });
     if (claim === 'busy') return { status: 409, body: { error: 'Account active on another device. Sign out there or contact your provider.' }, cookies };
     if (claim !== 'claimed') return denied();
