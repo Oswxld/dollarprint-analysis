@@ -1,11 +1,9 @@
-import { createHmac, timingSafeEqual, randomBytes } from 'node:crypto';
-import { cookieValue, makeCookie } from './providerAuth.js';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { providerAuthAction, sameOrigin } from './providerAuth.js';
 import { isServiceKey } from './clientAuth.js';
 import { validateSupabasePublicConfig } from '../lib/supabasePublicConfig.js';
 
-type Config = { url: string; anonKey: string; serviceKey: string; adminSecret?: string };
+type Config = { url: string; anonKey: string; serviceKey: string };
 type Input = { method?: string; origin?: string; host?: string; cookie?: string; body: unknown; secure: boolean };
 type Result = { status: number; body: Record<string, unknown>; cookies?: string[] };
 const methods = ['mpesa', 'airtel_money', 'binance_usdt_trc20'];
@@ -20,25 +18,7 @@ export async function dashboardAction(input: Input, config: Config, request: typ
   const provider = providerSession.body.provider as { id: string; name: string; slug: string };
   const cookies = providerSession.cookies;
   const data = input.body && typeof input.body === 'object' ? input.body as Record<string, unknown> : {};
-  const adminCookie = 'dp_provider_admin';
-  const secret = config.adminSecret || '';
-  const safeEqual = (a: string, b: string) => {
-    const x = Buffer.from(a); const y = Buffer.from(b);
-    return x.length === y.length && timingSafeEqual(x, y);
-  };
-  const sign = (value: string) => createHmac('sha256', config.serviceKey).update(value).digest('base64url');
-  if (data.action === 'lock') return { status: 200, body: { ok: true }, cookies: [...(cookies || []), makeCookie(adminCookie, '', 0, input.secure)] };
-  if (secret.length < 32) return { status: 503, body: { error: 'Provider admin access is not configured.' }, cookies };
-  if (data.action === 'unlock') {
-    if (typeof data.secret !== 'string' || !safeEqual(data.secret, secret)) return { status: 403, body: { error: 'Invalid admin access key.' }, cookies };
-    const payload = provider.id + '.' + (Date.now() + 15 * 60 * 1000) + '.' + randomBytes(16).toString('hex');
-    return { status: 200, body: { ok: true }, cookies: [...(cookies || []), makeCookie(adminCookie, payload + '.' + sign(payload), 900, input.secure)] };
-  }
-  const parts = cookieValue(input.cookie, adminCookie).split('.');
-  const payload = parts.slice(0, 3).join('.');
-  if (parts.length !== 4 || parts[0] !== provider.id || !Number.isFinite(Number(parts[1])) ||
-      Number(parts[1]) <= Date.now() || !safeEqual(parts[3], sign(payload)))
-    return { status: 403, body: { error: 'Provider admin unlock required.' }, cookies };
+  if (data.action === 'lock') return { status: 200, body: { ok: true }, cookies };
   const headers = { apikey: config.serviceKey, 'Content-Type': 'application/json',
     ...(config.serviceKey.startsWith('sb_secret_') ? {} : { Authorization: 'Bearer ' + config.serviceKey }) };
   const call = (path: string, init: RequestInit = {}) => request(checked.config.url + path, {
@@ -155,7 +135,6 @@ export async function dashboardHandler(req: IncomingMessage & { body?: unknown }
     const result = await dashboardAction({ method: req.method, origin: req.headers.origin, host: req.headers.host,
       cookie: req.headers.cookie, body, secure: process.env.NODE_ENV === 'production' || process.env.VERCEL === '1'
     }, { url: process.env.PUBLIC_SUPABASE_URL || '', anonKey: process.env.PUBLIC_SUPABASE_ANON_KEY || '',
-      adminSecret: process.env.ANALYSIS_TOOL_PROVIDER_ADMIN_SECRET || '',
       serviceKey: process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY || '' });
     if (result.cookies?.length) res.setHeader('Set-Cookie', result.cookies);
     res.statusCode = result.status;

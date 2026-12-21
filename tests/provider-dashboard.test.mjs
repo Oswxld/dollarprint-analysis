@@ -24,11 +24,7 @@ test('rejects cross-origin and unauthenticated requests', async () => {
   assert.equal(m.calls.length, 0);
   assert.equal((await dashboardAction({ ...input, cookie: '', body: { action: 'snapshot' } }, config, m.request)).status, 401);
 });
-async function unlocked(m) {
-  const r = await dashboardAction({ ...input, body: { action: 'unlock', secret: config.adminSecret } }, config, m.request);
-  assert.equal(r.status, 200);
-  return { ...input, cookie: input.cookie + '; ' + r.cookies.find(c => c.startsWith('dp_provider_admin=')).split(';')[0] };
-}
+async function unlocked() { return input; }
 test('snapshot scopes every record query to the provider', async () => {
   const m = mock();
   const access = await unlocked(m);
@@ -56,9 +52,8 @@ test('management and payment validation', async () => {
   assert.equal((await dashboardAction({ ...access, body: { action: 'verify_payment', paymentId: id, confirmed: true } }, config, m.request)).status, 200);
 });
 
-test('shared provider credentials cannot access admin data without the private key', async () => {
+test('dashboard requires an authenticated provider without an extra secret', async () => {
   const m = mock();
-  assert.equal((await dashboardAction({ ...input, body: { action: 'snapshot' } }, config, m.request)).status, 403);
-  assert.equal((await dashboardAction({ ...input, body: { action: 'unlock', secret: 'wrong' } }, config, m.request)).status, 403);
-  assert.equal((await dashboardAction({ ...input, body: { action: 'unlock', secret: config.adminSecret } }, { ...config, adminSecret: '' }, m.request)).status, 503);
+  assert.equal((await dashboardAction({ ...input, body: { action: 'snapshot' } }, { ...config, adminSecret: '' }, m.request)).status, 200);
+  assert.equal((await dashboardAction({ ...input, cookie: '', body: { action: 'snapshot' } }, config, m.request)).status, 401);
 });
