@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { Activity, ArrowLeft, CalendarDays, CheckCircle2, Clock3, CreditCard, LayoutDashboard, LogOut, Plus, Search, ShieldAlert, Smartphone, Users, Wallet, X } from 'lucide-react';
 import { dashboardRequest, type Dashboard, type Client, type Payment } from '../lib/providerDashboard';
 import './provider-dashboard.css';
@@ -40,7 +40,7 @@ function paymentFields(form: FormData) {
 }
 
 export function ProviderDashboard({ onBack, onSignOut }: { onBack: () => void; onSignOut: () => Promise<void> }) {
-  const [locked, setLocked] = useState(false);
+  const [locked, setLocked] = useState(true);
   const [view, setView] = useState<View>('dashboard');
   const [data, setData] = useState<Dashboard | null>(null);
   const [error, setError] = useState('');
@@ -54,11 +54,6 @@ export function ProviderDashboard({ onBack, onSignOut }: { onBack: () => void; o
   const [start, setStart] = useState(today);
   const [expiry, setExpiry] = useState(() => plusDays(today(), 30));
   const [duration, setDuration] = useState(30);
-  useEffect(() => {
-    let live = true;
-    dashboardRequest('snapshot').then(d => { if (live) setData(d); }).catch(e => { if (live) { if (e.message === 'Provider admin unlock required.') setLocked(true); else setError(e.message); } });
-    return () => { live = false; };
-  }, []);
   async function unlock(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const secret = String(new FormData(e.currentTarget).get('secret') || '');
@@ -109,7 +104,7 @@ export function ProviderDashboard({ onBack, onSignOut }: { onBack: () => void; o
   if (locked) return <div className="pd-shell"><header className="pd-header"><div className="pd-brand"><span><Activity size={22} /></span> DollarPrint <b>Analysis</b></div></header>
     <main className="pd-content"><section className="pd-card pd-form-card">
       <button className="pd-link" onClick={onBack}><ArrowLeft size={16} /> Back to client login</button>
-      <h1>Provider dashboard</h1><p>Enter your private admin access key to manage clients and payments.</p>
+      <h1>Unlock provider dashboard</h1><p>Enter the private dashboard admin secret to access client and payment records.</p>
       <form className="pd-form" onSubmit={unlock}><label>Admin access key<input name="secret" type="password" autoComplete="current-password" required /></label>
         {error && <p className="pd-alert error" role="alert">{error}</p>}
         <button className="pd-btn" disabled={busy}>Unlock dashboard</button>
