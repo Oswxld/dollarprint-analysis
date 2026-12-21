@@ -39,12 +39,18 @@ function CopyValue({ value, label }: { value: string; label: string }) {
 
 type Provider = { id: string; name: string; slug: string };
 async function providerRequest(action: string, fields: Record<string, string> = {}) {
-  const response = await fetch('/api/provider-auth', {
-    method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ action, ...fields })
-  });
-  const data = await response.json() as { provider?: Provider; error?: string };
-  if (!response.ok) throw new Error(data.error || 'Provider sign-in failed.');
+  let response: Response;
+  try {
+    response = await fetch('/api/provider-auth', {
+      method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action, ...fields }), signal: AbortSignal.timeout(20000)
+    });
+  } catch {
+    throw new Error('Could not reach the sign-in service. Check your connection and try again.');
+  }
+  const data = await response.json().catch(() => null) as { provider?: Provider; error?: string } | null;
+  if (!data) throw new Error('The sign-in service returned an unexpected response. Please try again.');
+  if (!response.ok) throw new Error(data.error || 'Provider sign-in failed. Please try again.');
   return data;
 }
 let restoreRequest: Promise<{ provider?: Provider }> | null = null;
@@ -109,6 +115,15 @@ export function DollarPrintPortal({ onAuthenticated }: { onAuthenticated: () => 
     event.preventDefault();
     setNotice('');
     const form = new FormData(event.currentTarget);
+    const identifier = String(form.get(screen === 'client' ? 'username' : 'email') || '').trim();
+    if (!identifier || !String(form.get('password') || '')) {
+      setNotice('Enter your ' + (screen === 'client' ? 'username' : 'email') + ' and password.');
+      return;
+    }
+    if (screen === 'provider' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(identifier)) {
+      setNotice('Enter a valid provider email address.');
+      return;
+    }
     setBusy(true);
     try {
       if (screen === 'client') {
@@ -185,7 +200,7 @@ export function DollarPrintPortal({ onAuthenticated }: { onAuthenticated: () => 
             <h1>{screen === 'provider' ? 'Provider login' : 'Client account'}</h1>
             <p>{screen === 'provider' ? 'Enter your provider details to continue.' : 'Enter your client login details for ' + (provider?.name || 'your provider') + '.'}</p>
           </div>
-          <form key={screen} className="dp-form" onSubmit={submit}>
+          <form key={screen} className="dp-form" onSubmit={submit} noValidate>
             <label>{screen === 'provider' ? 'Provider email' : 'Client username'}
               <input name={screen === 'provider' ? 'email' : 'username'} type={screen === 'provider' ? 'email' : 'text'} placeholder={screen === 'provider' ? 'Enter provider email' : 'Enter client username'} autoComplete="username" required />
             </label>
@@ -194,7 +209,7 @@ export function DollarPrintPortal({ onAuthenticated }: { onAuthenticated: () => 
               <button type="button" onClick={() => setVisible(!visible)} aria-label={visible ? 'Hide password' : 'Show password'}>{visible ? <EyeOff size={19} /> : <Eye size={19} />}</button></span>
             </label>
             <button className="dp-primary" type="submit" disabled={busy}>{busy ? 'Please wait…' : screen === 'provider' ? 'Continue' : 'Access Analysis Tool'} <ArrowRight size={19} /></button>
-            {notice && <p className="dp-notice" role="status">{notice}</p>}
+            {notice && <p className="dp-login-error" role="alert">{notice}</p>}
           </form>
           {screen === 'provider' && <div className="dp-pay-link"><span>Haven’t paid yet?</span><button type="button" onClick={() => navigate('payment')}>Proceed to payment <ArrowRight size={16} /></button></div>}
           {screen === 'client' && <><p className="dp-preview">One active session per client account.</p><div className="dp-pay-link"><button type="button" onClick={() => navigate('dashboard')}>Provider dashboard <ArrowRight size={16} /></button></div></>}

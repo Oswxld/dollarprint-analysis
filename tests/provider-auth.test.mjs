@@ -55,3 +55,17 @@ test('missing configuration fails closed', async () => {
   assert.equal((await providerAuthAction({ ...base, body: { action: 'login' } }, { url: '', anonKey: '' }, request)).status, 503);
   assert.equal(calls.length, 0);
 });
+
+test('reports rate limiting and unconfirmed email without exposing upstream details', async () => {
+  for (const [status, code, expected, message] of [
+    [429, 'over_request_rate_limit', 429, /Too many/],
+    [400, 'email_not_confirmed', 403, /Confirm your email/],
+    [503, 'internal_error', 503, /temporarily unavailable/],
+    [400, 'invalid_credentials', 401, /Invalid email or password/]
+  ]) {
+    const request = async () => Response.json({ code }, { status });
+    const result = await providerAuthAction({ ...base, body: { action: 'login', email: 'provider@example.com', password: 'test' } }, config, request);
+    assert.equal(result.status, expected);
+    assert.match(result.body.error, message);
+  }
+});

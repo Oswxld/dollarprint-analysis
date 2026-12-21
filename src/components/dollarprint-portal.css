@@ -72,3 +72,5 @@
 .dp-value-row { flex-wrap:wrap; }
 .dp-copy-error { flex-basis:100%; color:#ffc1c7; font-size:12px; line-height:1.4; }
 .dp-network-note { color:var(--muted); font-size:13px; line-height:1.5; margin:12px 0 0; }
+
+.dp-login-error { margin:0; padding:12px 14px; border:1px solid #ad4756; border-radius:12px; background:#462730; color:#ffd4d9; font-size:14px; line-height:1.5; }

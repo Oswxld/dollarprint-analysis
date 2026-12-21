@@ -6,6 +6,10 @@ type Input = { method?: string; origin?: string; host?: string; cookie?: string;
 type Provider = { id: string; name: string; slug: string };
 type Result = { status: number; body: Record<string, unknown>; cookies?: string[] };
 type Tokens = { access_token: string; refresh_token: string; expires_in: number };
+class ProviderLoginError extends Error {
+  status: number;
+  constructor(status: number, message: string) { super(message); this.status = status; }
+}
 
 const accessName = 'dp_provider_access';
 const refreshName = 'dp_provider_refresh';
@@ -46,7 +50,16 @@ export async function providerAuthAction(input: Input, config: Config, request: 
   const call = (path: string, init: RequestInit) => request(url + path, { ...init, signal: AbortSignal.timeout(10000) });
   async function tokenGrant(grant: string, body: Record<string, string>): Promise<Tokens | null> {
     const response = await call('/auth/v1/token?grant_type=' + grant, { method: 'POST', headers: headers(), body: JSON.stringify(body) });
-    if (!response.ok) return null;
+    if (!response.ok) {
+      if (grant === 'password') {
+        if (response.status === 429) throw new ProviderLoginError(429, 'Too many sign-in attempts. Please try again later.');
+        const detail = await response.json().catch(() => ({})) as { code?: string; error_code?: string };
+        if (detail.code === 'email_not_confirmed' || detail.error_code === 'email_not_confirmed')
+          throw new ProviderLoginError(403, 'Confirm your email in Dwellio before signing in.');
+        if (response.status >= 500) throw new ProviderLoginError(503, 'Sign-in service is temporarily unavailable. Please try again.');
+      }
+      return null;
+    }
     const tokens = await response.json() as Tokens;
     return typeof tokens.access_token === 'string' && typeof tokens.refresh_token === 'string' ? tokens : null;
   }
@@ -108,8 +121,9 @@ export async function providerAuthAction(input: Input, config: Config, request: 
       return { status: 200, body: { ok: true }, cookies: [...clearCookies(input.secure), makeCookie('dp_provider_admin', '', 0, input.secure)] };
     }
     return { status: 400, body: { error: 'Unknown action.' } };
-  } catch {
-    return { status: 503, body: { error: 'Sign-in service is temporarily unavailable.' } };
+  } catch (error) {
+    if (error instanceof ProviderLoginError) return { status: error.status, body: { error: error.message } };
+    return { status: 503, body: { error: 'Sign-in service is temporarily unavailable. Please try again.' } };
   }
 }
 
