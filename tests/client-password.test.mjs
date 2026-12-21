@@ -9,5 +9,8 @@ test('password hashes are randomly salted and verify only matching passwords', a
   assert.equal(await verifyClientPassword('my-private-password', a), true);
   assert.equal(await verifyClientPassword('incorrect-password', a), false);
   assert.equal(await verifyClientPassword('my-private-password', ''), false);
-  await assert.rejects(hashClientPassword('short'));
+  const shortHash = await hashClientPassword('1');
+  assert.equal(await verifyClientPassword('1', shortHash), true);
+  await assert.rejects(hashClientPassword(''));
+  await assert.rejects(hashClientPassword('   '));
 });

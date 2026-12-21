@@ -151,7 +151,7 @@ export function ProviderDashboard({ onBack, onSignOut }: { onBack: () => void; o
           <h1>Add Client</h1><p>Create a client account with a username, password and verified payment.</p>
           <form className="pd-form" onSubmit={activate}>
             <label>Client username<input name="username" pattern="[a-zA-Z0-9][a-zA-Z0-9_.\-]{2,39}" required placeholder="e.g. wanjiku_fx" /></label>
-            <label>Client password<input name="password" type="password" minLength={8} maxLength={128} required autoComplete="new-password" placeholder="At least 8 characters" /></label>
+            <label>Client password<input name="password" type="password" maxLength={128} required autoComplete="new-password" placeholder="Enter client password" /></label>
             <label>Subscription duration<select value={duration} onChange={e => { const n = Number(e.target.value); setDuration(n); setExpiry(plusDays(start,n)); }}>
               {[30,90,180,365].map(n => <option key={n} value={n}>{n} days</option>)}</select></label>
             <div className="pd-fields"><label>Start date<input type="date" value={start} required onChange={e => { setStart(e.target.value); setExpiry(plusDays(e.target.value,duration)); }} /></label>

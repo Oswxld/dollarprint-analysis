@@ -120,7 +120,7 @@ export async function dashboardAction(input: Input, config: Config, request: typ
       const start = typeof data.start === 'string' ? Date.parse(data.start) : NaN;
       const expiry = typeof data.expiry === 'string' ? Date.parse(data.expiry) : NaN;
       if (!/^[a-z0-9][a-z0-9_.-]{2,39}$/.test(username)) return fail('Use a client username of 3–40 characters, without spaces.');
-      if (!validClientPassword(password)) return fail('Client password must contain 8–128 characters.');
+      if (!validClientPassword(password)) return fail('Enter a nonblank client password of up to 128 characters.');
       if (!Number.isFinite(start) || !Number.isFinite(expiry) || expiry <= start || expiry <= Date.now())
         return fail('Choose valid subscription dates with a future expiry.');
       if (data.verified !== true) return fail('Confirm the payment first.');
