@@ -28,7 +28,7 @@ export async function dashboardAction(input: Input, config: Config, request: typ
   };
   const sign = (value: string) => createHmac('sha256', config.serviceKey).update(value).digest('base64url');
   if (data.action === 'lock') return { status: 200, body: { ok: true }, cookies: [...(cookies || []), makeCookie(adminCookie, '', 0, input.secure)] };
-  if (secret.length < 32) return { status: 503, body: { error: 'Provider admin access is not configured.' }, cookies };
+  if (secret.trim().length < 3) return { status: 503, body: { error: 'Provider admin access is not configured. Set an admin secret of at least 3 characters.' }, cookies };
   if (data.action === 'unlock') {
     if (typeof data.secret !== 'string' || !safeEqual(data.secret, secret)) return { status: 403, body: { error: 'Invalid admin access key.' }, cookies };
     const payload = provider.id + '.' + (Date.now() + 15 * 60 * 1000) + '.' + randomBytes(16).toString('hex');

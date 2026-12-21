@@ -8,7 +8,7 @@ Direct access to subscription, session, payment and commission records is restri
 
 ## Vercel configuration
 
-Set `PUBLIC_SUPABASE_URL`, `PUBLIC_SUPABASE_ANON_KEY`, and a server-only `SUPABASE_SECRET_KEY` or `SUPABASE_SERVICE_ROLE_KEY`. Set `ANALYSIS_TOOL_PROVIDER_ADMIN_SECRET` to a private random key of at least 32 characters. Configure `PROVIDER_NAME`, `PROVIDER_CONTACT_NUMBER`, `MPESA_NUMBER`, `AIRTEL_NUMBER` and `BINANCE_USDT_TRC20_ADDRESS` for the provider's payment page.
+Set `PUBLIC_SUPABASE_URL`, `PUBLIC_SUPABASE_ANON_KEY`, and a server-only `SUPABASE_SECRET_KEY` or `SUPABASE_SERVICE_ROLE_KEY`. Set `ANALYSIS_TOOL_PROVIDER_ADMIN_SECRET` to a private password of at least 3 characters (a long random password is strongly recommended). Configure `PROVIDER_NAME`, `PROVIDER_CONTACT_NUMBER`, `MPESA_NUMBER`, `AIRTEL_NUMBER` and `BINANCE_USDT_TRC20_ADDRESS` for the provider's payment page.
 
 The current deployment is configured per provider. Payment verification and commission receipts are manual records. No payment is automatically transferred.
 

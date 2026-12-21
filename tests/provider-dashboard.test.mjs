@@ -62,3 +62,24 @@ test('shared provider credentials cannot access admin data without the private k
   assert.equal((await dashboardAction({ ...input, body: { action: 'unlock', secret: 'wrong' } }, config, m.request)).status, 403);
   assert.equal((await dashboardAction({ ...input, body: { action: 'unlock', secret: config.adminSecret } }, { ...config, adminSecret: '' }, m.request)).status, 503);
 });
+
+test('accepts a configured admin secret of three or more characters', async () => {
+  for (const secret of ['abc', 'abcdefg']) {
+    const m = mock();
+    const configured = { ...config, adminSecret: secret };
+    const unlocked = await dashboardAction({ ...input, body: { action: 'unlock', secret } }, configured, m.request);
+    assert.equal(unlocked.status, 200);
+    const adminCookie = unlocked.cookies.find(c => c.startsWith('dp_provider_admin=')).split(';')[0];
+    assert.equal((await dashboardAction({ ...input, cookie: input.cookie + '; ' + adminCookie, body: { action: 'snapshot' } }, configured, m.request)).status, 200);
+    assert.equal((await dashboardAction({ ...input, body: { action: 'unlock', secret: 'wrong' } }, configured, m.request)).status, 403);
+    assert.equal((await dashboardAction({ ...input, body: { action: 'snapshot' } }, configured, m.request)).status, 403);
+  }
+});
+test('rejects missing, blank or shorter-than-three-character admin secrets', async () => {
+  for (const secret of ['', 'ab', '   ']) {
+    const m = mock();
+    const result = await dashboardAction({ ...input, body: { action: 'unlock', secret } }, { ...config, adminSecret: secret }, m.request);
+    assert.equal(result.status, 503);
+    assert.match(result.body.error, /at least 3 characters/);
+  }
+});
