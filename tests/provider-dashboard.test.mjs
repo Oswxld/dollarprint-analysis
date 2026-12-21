@@ -11,7 +11,12 @@ function mock() {
     calls.push([url, init]);
     if (url.endsWith('/auth/v1/user')) return Response.json({ id: user });
     if (url.includes('/analysis_tool_providers?')) return Response.json([{ id, name: 'Mash Traders', slug: 'mashtraders', owner_user_id: user }]);
-    if (url.includes('/rpc/analysis_tool_find_auth_user')) return Response.json(user);
+    if (url.includes('/analysis_tool_sessions?')) {
+      const query = new URL(url).searchParams;
+      if (!query.get('select')?.includes('analysis_tool_subscriptions!analysis_tool_sessions_subscription_fkey!inner(provider_id)'))
+        return Response.json({ code: 'PGRST201' }, { status: 300 });
+      if (query.get('analysis_tool_subscriptions.provider_id') !== 'eq.' + id) return Response.json({ code: 'scope' }, { status: 400 });
+    }
     if (url.includes('/rpc/')) return Response.json(id);
     if (init.method === 'PATCH') return Response.json([{ id }]);
     return Response.json([]);

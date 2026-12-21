@@ -59,7 +59,12 @@ export async function dashboardAction(input: Input, config: Config, request: typ
     for (let offset = 0; offset < 10000; offset += 500) {
       const query = new URLSearchParams({ ...params, limit: '500', offset: String(offset) });
       const response = await call('/rest/v1/' + table + '?' + query);
-      if (!response.ok) throw new Error('Could not load dashboard records.');
+      if (!response.ok) {
+        const error = await response.json().catch(() => ({})) as { code?: string };
+        const section = table.replace(/^analysis_tool_/, '');
+        console.warn('Provider dashboard query failed', { section, status: response.status, code: error.code });
+        throw new Error('Could not load dashboard ' + section + '. Please try again.');
+      }
       const page = await response.json() as Record<string, unknown>[];
       all.push(...page);
       if (page.length < 500) return all;
@@ -73,7 +78,7 @@ export async function dashboardAction(input: Input, config: Config, request: typ
         rows('analysis_tool_subscriptions', { select: 'id,client_username,status,starts_at,expires_at,created_at', provider_id: 'eq.' + provider.id, order: 'id' }),
         rows('analysis_tool_payments', { select: 'id,subscription_id,method,reference,amount,currency,status,created_at', provider_id: 'eq.' + provider.id, order: 'id' }),
         rows('analysis_tool_sessions', {
-          select: 'id,subscription_id,last_seen_at,expires_at,analysis_tool_subscriptions!inner(provider_id)',
+          select: 'id,subscription_id,last_seen_at,expires_at,analysis_tool_subscriptions!analysis_tool_sessions_subscription_fkey!inner(provider_id)',
           'analysis_tool_subscriptions.provider_id': 'eq.' + provider.id,
           revoked_at: 'is.null', expires_at: 'gt.' + new Date().toISOString(), order: 'id'
         })
