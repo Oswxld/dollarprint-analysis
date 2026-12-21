@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { INITIAL_VOLATILITY_MARKETS } from '../data/markets.ts';
+import { INITIAL_VOLATILITY_MARKETS } from '../data/markets.js';
 import type { ScanResult } from '../types.ts';
-import { clientAuthAction } from './clientAuth.ts';
+import { clientAuthAction } from './clientAuth.js';
 type Config = { url: string; anonKey: string; serviceKey: string };
 type Input = { method?: string; origin?: string; host?: string; cookie?: string; secure: boolean; body: unknown };
 type Result = { status: number; body: Record<string, unknown>; cookies?: string[] };

@@ -1,2 +1,2 @@
-import { masterAdminHandler } from '../src/server/masterAdmin';
+import { masterAdminHandler } from '../src/server/masterAdmin.js';
 export default masterAdminHandler;

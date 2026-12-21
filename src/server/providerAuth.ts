@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { validateSupabasePublicConfig } from '../lib/supabasePublicConfig.ts';
+import { validateSupabasePublicConfig } from '../lib/supabasePublicConfig.js';
 
 type Config = { url: string; anonKey: string };
 type Input = { method?: string; origin?: string; host?: string; cookie?: string; body: unknown; secure: boolean };

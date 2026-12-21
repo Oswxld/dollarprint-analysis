@@ -1,2 +1,2 @@
-import { analysisComputeHandler } from '../src/server/analysisCompute';
+import { analysisComputeHandler } from '../src/server/analysisCompute.js';
 export default analysisComputeHandler;

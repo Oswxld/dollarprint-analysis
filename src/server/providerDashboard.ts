@@ -1,9 +1,9 @@
 import { createHmac, timingSafeEqual, randomBytes } from 'node:crypto';
-import { cookieValue, makeCookie } from './providerAuth.ts';
+import { cookieValue, makeCookie } from './providerAuth.js';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { providerAuthAction, sameOrigin } from './providerAuth.ts';
-import { isServiceKey } from './clientAuth.ts';
-import { validateSupabasePublicConfig } from '../lib/supabasePublicConfig.ts';
+import { providerAuthAction, sameOrigin } from './providerAuth.js';
+import { isServiceKey } from './clientAuth.js';
+import { validateSupabasePublicConfig } from '../lib/supabasePublicConfig.js';
 
 type Config = { url: string; anonKey: string; serviceKey: string; adminSecret?: string };
 type Input = { method?: string; origin?: string; host?: string; cookie?: string; body: unknown; secure: boolean };

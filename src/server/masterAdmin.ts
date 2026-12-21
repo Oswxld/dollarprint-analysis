@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { validateSupabasePublicConfig } from '../lib/supabasePublicConfig.ts';
-import { cookieValue, makeCookie, sameOrigin } from './providerAuth.ts';
-import { isServiceKey } from './clientAuth.ts';
+import { validateSupabasePublicConfig } from '../lib/supabasePublicConfig.js';
+import { cookieValue, makeCookie, sameOrigin } from './providerAuth.js';
+import { isServiceKey } from './clientAuth.js';
 
 type Config = { url: string; anonKey: string; serviceKey: string };
 type Input = { method?: string; origin?: string; host?: string; cookie?: string; secure: boolean; body: unknown };

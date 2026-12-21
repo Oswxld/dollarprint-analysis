@@ -1,9 +1,9 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { VolatilityMarket } from '../types.ts';
 import type { SwitchStrategy } from '../lib/analysisTypes.ts';
-import { INITIAL_VOLATILITY_MARKETS } from '../data/markets.ts';
-import { clientAuthAction } from './clientAuth.ts';
-import { computeEntry, computeRanking, computeCircles } from './analysisCalculations.ts';
+import { INITIAL_VOLATILITY_MARKETS } from '../data/markets.js';
+import { clientAuthAction } from './clientAuth.js';
+import { computeEntry, computeRanking, computeCircles } from './analysisCalculations.js';
 
 type Config = { url: string; anonKey: string; serviceKey: string };
 type Input = { method?: string; origin?: string; host?: string; cookie?: string; secure: boolean; body: unknown };

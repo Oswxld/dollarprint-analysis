@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { providerAuthAction, sameOrigin, cookieValue, makeCookie } from './providerAuth.ts';
-import { validateSupabasePublicConfig } from '../lib/supabasePublicConfig.ts';
+import { providerAuthAction, sameOrigin, cookieValue, makeCookie } from './providerAuth.js';
+import { validateSupabasePublicConfig } from '../lib/supabasePublicConfig.js';
 
 type Config = { url: string; anonKey: string; serviceKey: string };
 type Input = { method?: string; origin?: string; host?: string; cookie?: string; body: unknown; secure: boolean };
